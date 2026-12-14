@@ -31,7 +31,7 @@ class ApiTest {
     }
 
     private val datos = Memoria(listOf(conMonitor, sinMonitor, sinIp))
-    private fun api(f: Falsa = Falsa(ResultadoMonitor.SinRespuesta, false)) = Api(datos, f, "1.0")
+    private fun api(f: Falsa = Falsa(ResultadoMonitor.SinRespuesta(), false)) = Api(datos, f, "1.0")
     private fun pedir(a: Api, ruta: String, metodo: String = "GET", rol: Rol = Rol.CELULAR, cuerpo: String = "") =
         runBlocking { a.atender(Peticion(metodo, ruta, InetAddress.getLoopbackAddress(), rol, cuerpo)) }
 
@@ -63,7 +63,7 @@ class ApiTest {
         assertEquals("clave_monitor", r.cuerpo.getString("problema"))
         assertTrue(r.cuerpo.getBoolean("encendida"))           // el Monitor contestó: la PC está prendida
 
-        f.monitor = ResultadoMonitor.SinRespuesta
+        f.monitor = ResultadoMonitor.SinRespuesta()
         r = pedir(api(f), "/api/v1/equipos/pc")
         assertEquals("sin_respuesta", r.cuerpo.getString("problema"))
         assertFalse(r.cuerpo.getBoolean("encendida"))
@@ -74,7 +74,7 @@ class ApiTest {
     }
 
     @Test fun encenderSoloPorPost() {
-        val f = Falsa(ResultadoMonitor.SinRespuesta, tcp = false)
+        val f = Falsa(ResultadoMonitor.SinRespuesta(), tcp = false)
         val a = api(f)
         assertEquals(405, pedir(a, "/api/v1/equipos/pc/encender").codigo)
         assertEquals(202, pedir(a, "/api/v1/equipos/pc/encender", "POST").codigo)

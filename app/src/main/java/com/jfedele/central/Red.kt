@@ -87,7 +87,9 @@ object Red {
         val destinos = listOfNotNull(broadcast(context, red), InetAddress.getByName("255.255.255.255"))
         val paquete = magicPacket(bytesMac(mac))
         DatagramSocket().use { s ->
-            red.bindSocket(s)
+            // Atarlo al Wi-Fi asegura la salida, pero con una VPN activa Android lo prohíbe (EPERM): ahí va por la
+            // ruta normal, que para la red de casa igual es el Wi-Fi (Tailscale sólo toma 100.64.0.0/10).
+            runCatching { red.bindSocket(s) }
             s.broadcast = true
             repeat(3) {
                 destinos.forEach { d -> s.send(DatagramPacket(paquete, paquete.size, d, 9)) }
@@ -99,11 +101,9 @@ object Red {
     /** true si la PC acepta una conexión TCP en ese puerto (está prendida). */
     suspend fun responde(context: Context, ip: String, puerto: Int, timeoutMs: Int = 1500): Boolean = withContext(Dispatchers.IO) {
         if (ip.isBlank()) return@withContext false
-        val red = redDeCasa(context)
+        // Sin atarse al Wi-Fi: con Tailscale activo Android no lo permite (ver encender).
         runCatching {
-            (red?.socketFactory?.createSocket() ?: java.net.Socket()).use {
-                it.connect(InetSocketAddress(ip.trim(), puerto), timeoutMs)
-            }
+            java.net.Socket().use { it.connect(InetSocketAddress(ip.trim(), puerto), timeoutMs) }
             true
         }.getOrDefault(false)
     }

@@ -12,20 +12,26 @@ sealed interface ResultadoMonitor {
     data class Ok(val json: JSONObject, val host: String) : ResultadoMonitor
     /** El Monitor respondió pero no aceptó la clave (en la PC tocaron «Cambiar clave»). */
     data object Clave : ResultadoMonitor
-    /** Ninguna dirección respondió: la PC está apagada o el Monitor cerrado. */
-    data object SinRespuesta : ResultadoMonitor
+    /** Ninguna dirección respondió bien: la PC está apagada o el Monitor cerrado. [motivo] dice qué pasó con cada una. */
+    data class SinRespuesta(val motivo: String = "") : ResultadoMonitor
 }
 
 object Monitor {
     private const val TIMEOUT_MS = 2500
 
-    /** Consulta el estado probando cada dirección por la red de casa. Nunca tira excepción. */
+    /**
+     * Consulta el estado probando cada dirección. Nunca tira excepción.
+     * Va por la ruta normal, sin atarse al Wi-Fi: con una VPN activa (Tailscale) Android no deja atar sockets a otra
+     * red (EPERM), y no hace falta porque Tailscale sólo toma 100.64.0.0/10; la red de casa sigue saliendo por el Wi-Fi.
+     */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun consultar(link: MonitorLink, red: Network?): ResultadoMonitor = withContext(Dispatchers.IO) {
         // Desde la Central se llega por la red de casa; la IP de Tailscale de la PC queda al final.
         val hosts = link.hosts.sortedBy { Red.esTailscale(it) }
+        val motivos = mutableListOf<String>()
         for (host in hosts) {
             val url = runCatching { URL("http", host, link.port, "/api/v1/estado") }.getOrNull() ?: continue
-            val conn = runCatching { (red?.openConnection(url) ?: url.openConnection()) as HttpURLConnection }.getOrNull() ?: continue
+            val conn = runCatching { url.openConnection() as HttpURLConnection }.getOrNull() ?: continue
             try {
                 conn.connectTimeout = TIMEOUT_MS
                 conn.readTimeout = TIMEOUT_MS
@@ -38,14 +44,15 @@ object Monitor {
                         return@withContext ResultadoMonitor.Ok(JSONObject(body), host)
                     }
                     401 -> return@withContext ResultadoMonitor.Clave
-                    else -> continue
+                    else -> { motivos += "$host: HTTP ${conn.responseCode}"; continue }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                motivos += "$host: ${e.javaClass.simpleName}${e.message?.let { " ($it)" } ?: ""}"
                 continue
             } finally {
                 conn.disconnect()
             }
         }
-        ResultadoMonitor.SinRespuesta
+        ResultadoMonitor.SinRespuesta(motivos.joinToString("; "))
     }
 }

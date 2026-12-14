@@ -162,7 +162,7 @@ class Api(
             when (val r = acciones.monitor(link)) {
                 is ResultadoMonitor.Ok -> { encendida = true; if (conEstado) o.put("estado", r.json) }
                 ResultadoMonitor.Clave -> { encendida = true; if (conEstado) o.put("problema", "clave_monitor") }
-                ResultadoMonitor.SinRespuesta -> if (conEstado) o.put("problema", "sin_respuesta")
+                is ResultadoMonitor.SinRespuesta -> if (conEstado) o.put("problema", "sin_respuesta").put("detalle", r.motivo)
             }
         }
         if (encendida != true && e.ip.isNotBlank()) encendida = acciones.responde(e)
