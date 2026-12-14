@@ -57,6 +57,7 @@ class CentralService : Service() {
         wifi = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "central:wifi").apply { setReferenceCounted(false); acquire() }
         iniciarServidor()
+        Vigia.programar(this)
     }
 
     private val accesos = ArrayDeque<JSONObject>()
@@ -134,12 +135,24 @@ class CentralService : Service() {
                     else -> "desconocida"
                 })
         }
+        val direcciones = Red.direcciones()
+        @Suppress("DEPRECATION")
+        val rssi = runCatching { (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo.rssi }
+            .getOrNull()?.takeIf { it in -126..0 }
+        val salud = JSONObject()
+            .put("sinRestriccionBateria", getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+            .put("tailscale", direcciones.any { Red.esTailscale(it) })
+            .put("wifi", direcciones.any { !Red.esTailscale(it) })
+            .put("senalWifi", rssi ?: JSONObject.NULL)
+            .put("desbloqueado", getSystemService(android.os.UserManager::class.java)?.isUserUnlocked ?: true)
+            .put("encendidoDesde", System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime())
         return JSONObject()
+            .put("salud", salud)
             .put("nombre", Build.MODEL ?: "Central")
             .put("android", Build.VERSION.RELEASE)
             .put("version", version)
             .put("puerto", puerto)
-            .put("direcciones", JSONArray(Red.direcciones()))
+            .put("direcciones", JSONArray(direcciones))
             .put("activaDesde", desde)
             .put("bateria", bateria ?: JSONObject.NULL)
             .put("accesos", JSONArray(synchronized(accesos) { accesos.toList() }))
@@ -195,10 +208,12 @@ class CentralService : Service() {
         fun iniciar(context: Context) {
             Almacen(context).activa = true
             ContextCompat.startForegroundService(context, Intent(context, CentralService::class.java))
+            Vigia.programar(context)
         }
 
         fun detener(context: Context) {
             Almacen(context).activa = false
+            Vigia.cancelar(context)
             context.stopService(Intent(context, CentralService::class.java))
         }
     }

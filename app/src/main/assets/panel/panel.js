@@ -121,6 +121,13 @@ function pintarInfo(i) {
   fila("Tailscale", ts || "inactivo", !ts);
   fila("En casa", casa ? `${casa} · puerto ${i.puerto}` : "sin Wi-Fi", !casa);
   fila("Activa desde", fecha(i.activaDesde));
+  const s = i.salud || {};
+  if (s.senalWifi != null) {
+    const calidad = s.senalWifi >= -60 ? "buena" : s.senalWifi >= -72 ? "regular" : "débil";
+    fila("Señal Wi-Fi", `${s.senalWifi} dBm · ${calidad}`, s.senalWifi < -72);
+  }
+  if (s.encendidoDesde) fila("Encendido desde", fecha(s.encendidoDesde));
+  pintarSalud(i);
   const b = i.bateria;
   if (b) {
     fila("Batería", `${b.nivel ?? "?"} %${b.enchufada ? " · enchufada" : " · SIN CARGADOR"}`, !b.enchufada);
@@ -137,6 +144,25 @@ function pintarInfo(i) {
     li.append(el("span", "via", `${a.tailscale ? "Tailscale" : "en casa"} · ${a.ip}`));
     ol.append(li);
   }
+}
+
+/** Lo que puede hacer que la Central deje de atender, de lo más grave a lo menos. */
+function pintarSalud(i) {
+  const s = i.salud || {};
+  const b = i.bateria || {};
+  const problemas = [];
+  if (s.desbloqueado === false) problemas.push(["grave", "El celular se reinició y nadie puso el PIN: la Central atiende en casa, pero Tailscale no arranca hasta desbloquearlo."]);
+  if (s.tailscale === false) problemas.push(["grave", "Tailscale no está conectado: desde afuera no se llega a la Central."]);
+  if (s.wifi === false) problemas.push(["grave", "El celular no está en el Wi-Fi de casa: no puede encender las PC."]);
+  if (s.sinRestriccionBateria === false) problemas.push(["grave", "Android puede cortar la Central para ahorrar batería: permitile funcionar sin restricciones."]);
+  if (b.enchufada === false) problemas.push(["", "El celular está desenchufado."]);
+  if (b.temperatura != null && b.temperatura >= 40) problemas.push(["", `La batería está a ${b.temperatura.toFixed(1)} °C: revisá que no esté al sol ni tapado.`]);
+  if (b.salud && b.salud !== "buena" && b.salud !== "desconocida") problemas.push(["grave", `Batería ${b.salud}: revisala (si se infla, desenchufala).`]);
+  if (s.senalWifi != null && s.senalWifi < -80) problemas.push(["", "La señal del Wi-Fi es muy débil: acercalo al router."]);
+  const ul = $("salud");
+  ul.replaceChildren();
+  if (!problemas.length) { ul.append(el("li", "ok", "Todo en orden")); return; }
+  for (const [clase, texto] of problemas) ul.append(el("li", clase || null, texto));
 }
 
 // ---------- Acciones ----------

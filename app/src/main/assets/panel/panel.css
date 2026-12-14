@@ -82,6 +82,10 @@ textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; fon
 .datos dt { color: var(--suave); }
 .datos dd { margin: 0; font-variant-numeric: tabular-nums; }
 .datos .malo { color: var(--error); font-weight: 600; }
+.salud { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .4rem; }
+.salud li { border-radius: 12px; padding: .55rem .8rem; background: var(--alerta-fondo); }
+.salud li.ok { background: var(--ok-fondo); color: var(--ok); font-weight: 600; }
+.salud li.grave { background: var(--error-fondo); }
 .qr { display: grid; place-items: center; margin: .75rem 0; }
 .qr img { width: 220px; height: 220px; border-radius: 12px; background: #fff; image-rendering: pixelated; }
 

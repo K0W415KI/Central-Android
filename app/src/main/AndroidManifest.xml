@@ -29,8 +29,10 @@
             </intent-filter>
         </activity>
 
+        <!-- directBootAware: arranca después de un reinicio aunque nadie haya desbloqueado el celular. -->
         <service
             android:name=".CentralService"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
@@ -40,12 +42,19 @@
 
         <receiver
             android:name=".Arranque"
+            android:directBootAware="true"
             android:exported="true">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <service
+            android:name=".Vigia"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"

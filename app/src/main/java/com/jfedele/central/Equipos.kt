@@ -101,9 +101,13 @@ data class VinculoMonitor(val nombre: String, val mac: String?, val link: Monito
     }
 }
 
-/** Equipos y ajustes de la Central, en SharedPreferences del celular viejo (nunca salen de casa). */
+/**
+ * Equipos y ajustes de la Central, en SharedPreferences del celular viejo (nunca salen de casa).
+ * Van en el almacenamiento protegido por dispositivo: así la Central puede arrancar después de un reinicio aunque
+ * nadie haya puesto el PIN todavía (el celular queda en casa, enchufado y sin nadie que lo desbloquee).
+ */
 class Almacen(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("central", Context.MODE_PRIVATE)
+    private val prefs = abrir(context.applicationContext)
 
     var equipos: List<Equipo>
         get() = Equipo.listaDesdeJson(prefs.getString("equipos", null))
@@ -133,6 +137,19 @@ class Almacen(context: Context) {
 
     companion object {
         const val PUERTO = 47812
+
+        /** Mueve una sola vez los datos de la 1.0 (guardados en el almacenamiento común) al protegido por dispositivo. */
+        private fun abrir(app: Context): android.content.SharedPreferences {
+            val dp = app.createDeviceProtectedStorageContext()
+            val um = app.getSystemService(android.os.UserManager::class.java)
+            if (um?.isUserUnlocked == true) {
+                val viejo = app.getSharedPreferences("central", Context.MODE_PRIVATE)
+                if (viejo.all.isNotEmpty() && dp.getSharedPreferences("central", Context.MODE_PRIVATE).all.isEmpty()) {
+                    dp.moveSharedPreferencesFrom(app, "central")
+                }
+            }
+            return dp.getSharedPreferences("central", Context.MODE_PRIVATE)
+        }
 
         /** Sube cada vez que cambian los equipos o las claves (desde la pantalla o desde el panel web). */
         val cambios = kotlinx.coroutines.flow.MutableStateFlow(0)
