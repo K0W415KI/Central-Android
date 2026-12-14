@@ -105,63 +105,20 @@ fun CentralApp(almacen: Almacen) {
             .addOnFailureListener { aviso("No se pudo abrir el escáner") }
     }
 
-    Scaffold(
-        topBar = { LargeTopAppBar(title = { Text("Central", Modifier.semantics { heading() }) }) },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item { TarjetaEstado(estado, ips, almacen.puerto, onActivar = ::activar, onDetener = { CentralService.detener(ctx) }) }
-            if (!sinRestriccion) item {
-                Aviso(
-                    Icons.Rounded.BatteryAlert,
-                    "Android puede cortar la Central para ahorrar batería. Permitile funcionar sin restricciones.",
-                    "Permitir",
-                ) {
-                    ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
-                }
-            }
-            if (ips.none { Red.esTailscale(it) }) item {
-                Aviso(
-                    Icons.Rounded.VpnKeyOff,
-                    "Tailscale no está activo en este celular: sólo vas a poder usar la Central desde casa.",
-                    null,
-                ) {}
-            }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Equipos", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { manual = Equipo(nombre = "", mac = "") }) { Text("Cargar a mano") }
-                }
-            }
-            if (equipos.isEmpty()) item {
-                Text(
-                    "Escaneá el código del Monitor del sistema de cada PC (Ajustes › Privacidad › Celular), o cargala a mano.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            items(equipos, key = { it.id }) { e ->
-                TarjetaEquipo(e, onEditar = { manual = e }, onBorrar = { guardar(equipos.filterNot { it.id == e.id }) })
-            }
-            item {
-                OutlinedButton(onClick = ::escanear, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Icon(Icons.Rounded.QrCodeScanner, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Escanear código del Monitor")
-                }
-            }
-            item {
-                Button(onClick = { mostrarQr = true }, enabled = estado.activa, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    Icon(Icons.Rounded.PhoneAndroid, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Vincular un celular")
-                }
-            }
-        }
-    }
+    CentralPantalla(
+        estado = estado, ips = ips, puerto = almacen.puerto, sinRestriccion = sinRestriccion, equipos = equipos,
+        snackbar = snackbar,
+        onActivar = ::activar,
+        onDetener = { CentralService.detener(ctx) },
+        onPermitirBateria = {
+            ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+        },
+        onNuevo = { manual = Equipo(nombre = "", mac = "") },
+        onEditar = { manual = it },
+        onBorrar = { e -> guardar(equipos.filterNot { it.id == e.id }) },
+        onEscanear = ::escanear,
+        onVincular = { mostrarQr = true },
+    )
 
     manual?.let { e ->
         DialogoEquipo(e, onCancelar = { manual = null }) { listo ->
@@ -177,6 +134,84 @@ fun CentralApp(almacen: Almacen) {
             onCambiarClave = { clave = almacen.cambiarClave(); aviso("Clave nueva: los celulares vinculados tienen que volver a escanear") },
             onCerrar = { mostrarQr = false },
         )
+    }
+}
+
+/** Pantalla sin estado propio (así se puede dibujar en las pruebas con datos de ejemplo). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CentralPantalla(
+    estado: EstadoCentral,
+    ips: List<String>,
+    puerto: Int,
+    sinRestriccion: Boolean,
+    equipos: List<Equipo>,
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    onActivar: () -> Unit = {},
+    onDetener: () -> Unit = {},
+    onPermitirBateria: () -> Unit = {},
+    onNuevo: () -> Unit = {},
+    onEditar: (Equipo) -> Unit = {},
+    onBorrar: (Equipo) -> Unit = {},
+    onEscanear: () -> Unit = {},
+    onVincular: () -> Unit = {},
+) {
+    Scaffold(
+        topBar = { LargeTopAppBar(title = { Text("Central", Modifier.semantics { heading() }) }) },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { TarjetaEstado(estado, ips, puerto, onActivar = onActivar, onDetener = onDetener) }
+            if (!sinRestriccion) item {
+                Aviso(
+                    Icons.Rounded.BatteryAlert,
+                    "Android puede cortar la Central para ahorrar batería. Permitile funcionar sin restricciones.",
+                    "Permitir",
+                    onAccion = onPermitirBateria,
+                )
+            }
+            if (ips.none { Red.esTailscale(it) }) item {
+                Aviso(
+                    Icons.Rounded.VpnKeyOff,
+                    "Tailscale no está activo en este celular: sólo vas a poder usar la Central desde casa.",
+                    null,
+                    onAccion = {},
+                )
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Equipos", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onNuevo) { Text("Cargar a mano") }
+                }
+            }
+            if (equipos.isEmpty()) item {
+                Text(
+                    "Escaneá el código del Monitor del sistema de cada PC (Ajustes › Privacidad › Celular), o cargala a mano.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(equipos, key = { it.id }) { e ->
+                TarjetaEquipo(e, onEditar = { onEditar(e) }, onBorrar = { onBorrar(e) })
+            }
+            item {
+                OutlinedButton(onClick = onEscanear, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Icon(Icons.Rounded.QrCodeScanner, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Escanear código del Monitor")
+                }
+            }
+            item {
+                Button(onClick = onVincular, enabled = estado.activa, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Icon(Icons.Rounded.PhoneAndroid, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Vincular un celular")
+                }
+            }
+        }
     }
 }
 
@@ -237,13 +272,25 @@ private fun TarjetaEquipo(e: Equipo, onEditar: () -> Unit, onBorrar: () -> Unit)
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                 )
             }
-            IconButton(onClick = onBorrar) { Icon(Icons.Rounded.Delete, "Quitar ${e.nombre}") }
+            var confirmar by remember { mutableStateOf(false) }
+            IconButton(onClick = { confirmar = true }) {
+                Icon(Icons.Rounded.DeleteOutline, "Quitar ${e.nombre}", tint = cs.onSurfaceVariant)
+            }
+            if (confirmar) {
+                AlertDialog(
+                    onDismissRequest = { confirmar = false },
+                    title = { Text("¿Quitar ${e.nombre}?") },
+                    text = { Text("No vas a poder encenderla desde afuera hasta que la vuelvas a cargar.") },
+                    confirmButton = { TextButton(onClick = { confirmar = false; onBorrar() }) { Text("Quitar") } },
+                    dismissButton = { TextButton(onClick = { confirmar = false }) { Text("Cancelar") } },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun DialogoEquipo(inicial: Equipo, onCancelar: () -> Unit, onGuardar: (Equipo) -> Unit) {
+internal fun DialogoEquipo(inicial: Equipo, onCancelar: () -> Unit, onGuardar: (Equipo) -> Unit) {
     var nombre by remember { mutableStateOf(inicial.nombre) }
     var mac by remember { mutableStateOf(inicial.mac) }
     var ip by remember { mutableStateOf(inicial.ip) }
@@ -279,7 +326,7 @@ private fun DialogoEquipo(inicial: Equipo, onCancelar: () -> Unit, onGuardar: (E
 }
 
 @Composable
-private fun DialogoQr(enlace: String, sinTailscale: Boolean, onCambiarClave: () -> Unit, onCerrar: () -> Unit) {
+internal fun DialogoQr(enlace: String, sinTailscale: Boolean, onCambiarClave: () -> Unit, onCerrar: () -> Unit) {
     val qr = remember(enlace) { Vinculo.qr(enlace) }
     AlertDialog(
         onDismissRequest = onCerrar,

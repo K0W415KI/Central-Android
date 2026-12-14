@@ -4,6 +4,10 @@ App Android que convierte un celular viejo, enchufado y conectado al Wi-Fi de ca
 
 Sirve aunque el proveedor de internet use CGNAT: no se abre ningún puerto en el router.
 
+| Activa (oscuro) | Activa (claro) | Primera vez | Vincular un celular |
+|---|---|---|---|
+| ![](screenshots/1_activa_oscuro.png) | ![](screenshots/2_activa_claro.png) | ![](screenshots/3_primera_vez.png) | ![](screenshots/4_vincular.png) |
+
 ```
 Celular (afuera) ──Tailscale──► Central (celular viejo en casa) ──Wi-Fi──► PC
                                   · manda el magic packet en la red de casa
