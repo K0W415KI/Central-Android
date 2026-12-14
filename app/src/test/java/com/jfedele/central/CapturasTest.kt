@@ -55,6 +55,6 @@ class CapturasTest {
     }
 
     @Test fun vincular() = captura("4_vincular", true) {
-        DialogoQr(Vinculo.enlace("moto g7", ips, 47812, "x".repeat(43)), sinTailscale = false, onCambiarClave = {}, onCerrar = {})
+        DialogoQr("Vincular un celular", Vinculo.enlace("moto g7", ips, 47812, "x".repeat(43)), "En Wake on LAN tocá el ícono de QR y escaneá este código.", onCambiarClave = {}, onCerrar = {})
     }
 }

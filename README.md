@@ -8,6 +8,14 @@ Sirve aunque el proveedor de internet use CGNAT: no se abre ningún puerto en el
 |---|---|---|---|
 | ![](screenshots/1_activa_oscuro.png) | ![](screenshots/2_activa_claro.png) | ![](screenshots/3_primera_vez.png) | ![](screenshots/4_vincular.png) |
 
+**Panel web de administración** (desde el navegador de cualquier equipo de la casa o de Tailscale):
+
+![](screenshots/5_panel_web.jpg)
+
+## Qué hace y qué no
+
+La Central **centraliza**: recibe los pedidos de los celulares y los reenvía en la red de casa, y guarda el registro de equipos y claves. Las tareas de cada sistema quedan en él: encender y ver el estado de una PC se hace desde **Wake on LAN**; las métricas y alertas son del **Monitor del sistema**. Por eso ni la pantalla ni el panel tienen botón de encender ni muestran el estado de las PC.
+
 ```
 Celular (afuera) ──Tailscale──► Central (celular viejo en casa) ──Wi-Fi──► PC
                                   · manda el magic packet en la red de casa
@@ -36,6 +44,24 @@ Todo con `Authorization: Bearer <clave del QR>`. Sólo atiende la red de casa y 
 
 La clave del Monitor de cada PC queda en la Central y nunca viaja al celular.
 
+### Panel de administración
+
+En la Central: **Administrar desde otro equipo** muestra un QR con `http://<ip>:47812/#clave=…`. La clave de administración va en el fragmento (`#`), que el navegador no manda al servidor; el panel la guarda sólo en esa pestaña y la borra de la barra. También se puede abrir `http://<ip>:47812/` y pegarla.
+
+Con la clave de administración (los celulares vinculados reciben 403 en estas rutas):
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/v1/admin/central` | Modelo, versión, direcciones, batería del celular y últimos 30 accesos |
+| GET | `/api/v1/admin/equipos` | Equipos con su configuración (sin la clave del Monitor) |
+| POST | `/api/v1/admin/equipos` | Alta: `{nombre, mac, ip?, puerto?}` o `{enlace: "wolmon://…"}` |
+| PUT | `/api/v1/admin/equipos/{id}` | Cambios (el vínculo con el Monitor se conserva) |
+| DELETE | `/api/v1/admin/equipos/{id}` | Baja |
+| GET | `/api/v1/admin/vinculo` · `/vinculo.png` | Enlace para vincular celulares y su QR |
+| POST | `/api/v1/admin/vinculo/clave` | Clave nueva para los celulares |
+
+Las páginas del panel (`/`, `/panel.css`, `/panel.js`) se entregan sin clave porque no traen datos, con una política de contenido estricta (sin código en línea).
+
 ## Compilar
 
 ```bash
@@ -54,3 +80,4 @@ Requiere JDK 17+ y Android SDK 35. Se firma con la misma clave fija que WOL-Andr
 | `Red.kt` / `Monitor.kt` | Magic packet por el Wi-Fi real (no la VPN), chequeo por TCP y consulta al Monitor |
 | `Equipos.kt` / `Vinculo.kt` | Equipos guardados, código del Monitor y QR de vínculo |
 | `MainActivity.kt` | Pantalla de la Central |
+| `assets/panel/` | Panel web de administración (HTML, CSS y JS sin librerías) |

@@ -17,7 +17,10 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.net.InetAddress
+import android.content.IntentFilter
+import android.os.BatteryManager
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,16 +59,33 @@ class CentralService : Service() {
         iniciarServidor()
     }
 
+    private val accesos = ArrayDeque<JSONObject>()
+    private val desde = System.currentTimeMillis()
+
     private fun iniciarServidor() {
         val almacen = Almacen(this)
         val ctx = applicationContext
+        val version = BuildConfigVersion.nombre(this)
         val acciones = object : Acciones {
             override suspend fun encender(e: Equipo) = Red.encender(ctx, e.mac)
             override suspend fun responde(e: Equipo) = Red.responde(ctx, e.ip, e.puerto)
             override suspend fun monitor(link: MonitorLink) = Monitor.consultar(link, Red.redDeCasa(ctx))
         }
-        val api = Api({ almacen.equipos }, acciones, BuildConfigVersion.nombre(this))
-        val s = Servidor(almacen.puerto, { almacen.clave }, api::atender, ::anotarAcceso)
+        val datos = object : Datos {
+            override var equipos: List<Equipo>
+                get() = almacen.equipos
+                set(v) { almacen.equipos = v }
+            override fun info() = infoCentral(version, almacen.puerto)
+            override fun enlaceCelulares() = Vinculo.enlace(Build.MODEL ?: "Central", Red.direcciones(), almacen.puerto, almacen.clave)
+            override fun cambiarClaveCelulares(): String { almacen.cambiarClave(); return enlaceCelulares() }
+            override fun qrPng(texto: String) = Vinculo.qrPng(texto)
+        }
+        val api = Api(datos, acciones, version)
+        val s = Servidor(
+            almacen.puerto,
+            { mapOf(Rol.ADMIN to almacen.claveAdmin, Rol.CELULAR to almacen.clave) },
+            api::atender, ::anotarAcceso, ::archivoPanel,
+        )
         try {
             s.iniciar()
             servidor = s
@@ -76,12 +96,68 @@ class CentralService : Service() {
         }
     }
 
-    private fun anotarAcceso(ip: InetAddress) {
+    private fun anotarAcceso(p: Peticion) {
+        val ip = p.ip.hostAddress ?: "?"
         val hora = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        val desde = if (Red.esTailscale(ip.hostAddress ?: "")) "por Tailscale" else "en casa"
-        val texto = "Último pedido: $hora, $desde"
+        val via = if (Red.esTailscale(ip)) "por Tailscale" else "en casa"
+        synchronized(accesos) {
+            accesos.addFirst(
+                JSONObject().put("hora", System.currentTimeMillis()).put("ip", ip).put("tailscale", Red.esTailscale(ip))
+                    .put("metodo", p.metodo).put("ruta", p.ruta).put("panel", p.rol == Rol.ADMIN)
+            )
+            while (accesos.size > 30) accesos.removeLast()
+        }
+        // El panel consulta seguido: no cuenta como «pedido» en el aviso fijo.
+        if (p.rol == Rol.ADMIN) return
+        val texto = "Último pedido: $hora, $via"
         estado.value = estado.value.copy(ultimo = texto)
         getSystemService(NotificationManager::class.java).notify(NOTIF, notificacion(texto))
+    }
+
+    /** Lo que muestra el panel web sobre la Central misma. */
+    private fun infoCentral(version: String, puerto: Int): JSONObject {
+        val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val bateria = b?.let {
+            val nivel = it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val escala = it.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val temp = it.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+            JSONObject()
+                .put("nivel", if (nivel >= 0) nivel * 100 / escala else JSONObject.NULL)
+                .put("enchufada", it.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0)
+                .put("temperatura", if (temp != Int.MIN_VALUE) temp / 10.0 else JSONObject.NULL)
+                .put("salud", when (it.getIntExtra(BatteryManager.EXTRA_HEALTH, 0)) {
+                    BatteryManager.BATTERY_HEALTH_GOOD -> "buena"
+                    BatteryManager.BATTERY_HEALTH_OVERHEAT -> "recalentada"
+                    BatteryManager.BATTERY_HEALTH_DEAD -> "agotada"
+                    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "sobretensión"
+                    BatteryManager.BATTERY_HEALTH_COLD -> "fría"
+                    else -> "desconocida"
+                })
+        }
+        return JSONObject()
+            .put("nombre", Build.MODEL ?: "Central")
+            .put("android", Build.VERSION.RELEASE)
+            .put("version", version)
+            .put("puerto", puerto)
+            .put("direcciones", JSONArray(Red.direcciones()))
+            .put("activaDesde", desde)
+            .put("bateria", bateria ?: JSONObject.NULL)
+            .put("accesos", JSONArray(synchronized(accesos) { accesos.toList() }))
+    }
+
+    /** Archivos del panel web (sin datos: se entregan sin clave). */
+    private fun archivoPanel(ruta: String): Respuesta? {
+        val (archivo, tipo) = when (ruta) {
+            "/", "/index.html" -> "panel/index.html" to "text/html; charset=utf-8"
+            "/panel.css" -> "panel/panel.css" to "text/css; charset=utf-8"
+            "/panel.js" -> "panel/panel.js" to "text/javascript; charset=utf-8"
+            else -> return null
+        }
+        val datos = runCatching { assets.open(archivo).use { it.readBytes() } }.getOrNull() ?: return null
+        return Respuesta(200, datos, tipo, mapOf(
+            "Content-Security-Policy" to "default-src 'self'; img-src 'self' blob:; style-src 'self'; script-src 'self'; " +
+                "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        ))
     }
 
     private fun notificacion(texto: String): Notification {

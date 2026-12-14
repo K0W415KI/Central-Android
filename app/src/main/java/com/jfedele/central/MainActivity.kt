@@ -64,6 +64,16 @@ fun CentralApp(almacen: Almacen) {
     var manual by remember { mutableStateOf<Equipo?>(null) }
     var mostrarQr by remember { mutableStateOf(false) }
     var clave by remember { mutableStateOf(almacen.clave) }
+    var mostrarPanel by remember { mutableStateOf(false) }
+    var claveAdmin by remember { mutableStateOf(almacen.claveAdmin) }
+
+    // Lo que se cambia desde el panel web aparece acá sin reabrir la app.
+    val cambios by Almacen.cambios.collectAsStateWithLifecycle()
+    LaunchedEffect(cambios) {
+        equipos = almacen.equipos
+        clave = almacen.clave
+        claveAdmin = almacen.claveAdmin
+    }
 
     fun guardar(lista: List<Equipo>) { equipos = lista; almacen.equipos = lista }
     fun aviso(t: String) = scope.launch { snackbar.showSnackbar(t) }
@@ -118,7 +128,23 @@ fun CentralApp(almacen: Almacen) {
         onBorrar = { e -> guardar(equipos.filterNot { it.id == e.id }) },
         onEscanear = ::escanear,
         onVincular = { mostrarQr = true },
+        onAdministrar = { mostrarPanel = true },
     )
+
+    if (mostrarPanel) {
+        val host = ips.firstOrNull { Red.esTailscale(it) } ?: ips.firstOrNull() ?: "127.0.0.1"
+        DialogoQr(
+            titulo = "Administrar desde otro equipo",
+            enlace = Vinculo.panel(host, almacen.puerto, claveAdmin),
+            texto = "Escaneá el código con el celular o la PC desde donde quieras administrar, o abrí " +
+                "http://$host:${almacen.puerto} y pegá la clave. Ese equipo tiene que estar en tu casa o en Tailscale.",
+            onCambiarClave = {
+                claveAdmin = almacen.cambiarClaveAdmin()
+                aviso("Clave de administración nueva: los paneles abiertos se cierran")
+            },
+            onCerrar = { mostrarPanel = false },
+        )
+    }
 
     manual?.let { e ->
         DialogoEquipo(e, onCancelar = { manual = null }) { listo ->
@@ -129,8 +155,10 @@ fun CentralApp(almacen: Almacen) {
 
     if (mostrarQr) {
         DialogoQr(
+            titulo = "Vincular un celular",
             enlace = Vinculo.enlace(Build.MODEL ?: "Central", ips, almacen.puerto, clave),
-            sinTailscale = ips.none { Red.esTailscale(it) },
+            texto = "En Wake on LAN tocá el ícono de QR y escaneá este código." +
+                if (ips.none { Red.esTailscale(it) }) " Sin Tailscale activo, el celular sólo va a llegar a la Central desde casa." else "",
             onCambiarClave = { clave = almacen.cambiarClave(); aviso("Clave nueva: los celulares vinculados tienen que volver a escanear") },
             onCerrar = { mostrarQr = false },
         )
@@ -155,6 +183,7 @@ fun CentralPantalla(
     onBorrar: (Equipo) -> Unit = {},
     onEscanear: () -> Unit = {},
     onVincular: () -> Unit = {},
+    onAdministrar: () -> Unit = {},
 ) {
     Scaffold(
         topBar = { LargeTopAppBar(title = { Text("Central", Modifier.semantics { heading() }) }) },
@@ -209,6 +238,13 @@ fun CentralPantalla(
                     Icon(Icons.Rounded.PhoneAndroid, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Vincular un celular")
+                }
+            }
+            item {
+                OutlinedButton(onClick = onAdministrar, enabled = estado.activa, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Icon(Icons.Rounded.Language, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Administrar desde otro equipo")
                 }
             }
         }
@@ -326,20 +362,16 @@ internal fun DialogoEquipo(inicial: Equipo, onCancelar: () -> Unit, onGuardar: (
 }
 
 @Composable
-internal fun DialogoQr(enlace: String, sinTailscale: Boolean, onCambiarClave: () -> Unit, onCerrar: () -> Unit) {
+internal fun DialogoQr(titulo: String, enlace: String, texto: String, onCambiarClave: () -> Unit, onCerrar: () -> Unit) {
     val qr = remember(enlace) { Vinculo.qr(enlace) }
     AlertDialog(
         onDismissRequest = onCerrar,
-        title = { Text("Vincular un celular") },
+        title = { Text(titulo) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(qr, "Código para vincular", Modifier.size(260.dp))
+                Image(qr, titulo, Modifier.size(260.dp))
                 Spacer(Modifier.height(12.dp))
-                Text(
-                    "En Wake on LAN tocá el ícono de QR y escaneá este código." +
-                        if (sinTailscale) " Sin Tailscale activo, el celular sólo va a llegar a la Central desde casa." else "",
-                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
-                )
+                Text(texto, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             }
         },
         confirmButton = { TextButton(onClick = onCerrar) { Text("Listo") } },

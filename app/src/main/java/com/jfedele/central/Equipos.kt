@@ -107,7 +107,10 @@ class Almacen(context: Context) {
 
     var equipos: List<Equipo>
         get() = Equipo.listaDesdeJson(prefs.getString("equipos", null))
-        set(v) { prefs.edit().putString("equipos", Equipo.listaAJson(v)).apply() }
+        set(v) {
+            prefs.edit().putString("equipos", Equipo.listaAJson(v)).apply()
+            cambios.value++
+        }
 
     /** Si el usuario la dejó encendida: se vuelve a levantar al reiniciar el celular. */
     var activa: Boolean
@@ -120,10 +123,19 @@ class Almacen(context: Context) {
     val clave: String
         get() = prefs.getString("clave", null) ?: cambiarClave()
 
-    fun cambiarClave(): String = nuevaClave().also { prefs.edit().putString("clave", it).apply() }
+    fun cambiarClave(): String = nuevaClave().also { prefs.edit().putString("clave", it).apply(); cambios.value++ }
+
+    /** Clave del panel web de administración. Distinta de la de los celulares: con ella se cambia todo. */
+    val claveAdmin: String
+        get() = prefs.getString("claveAdmin", null) ?: cambiarClaveAdmin()
+
+    fun cambiarClaveAdmin(): String = nuevaClave().also { prefs.edit().putString("claveAdmin", it).apply(); cambios.value++ }
 
     companion object {
         const val PUERTO = 47812
+
+        /** Sube cada vez que cambian los equipos o las claves (desde la pantalla o desde el panel web). */
+        val cambios = kotlinx.coroutines.flow.MutableStateFlow(0)
 
         fun nuevaClave(): String {
             val b = ByteArray(32).also { SecureRandom().nextBytes(it) }

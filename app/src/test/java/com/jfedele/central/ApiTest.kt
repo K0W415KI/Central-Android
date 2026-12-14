@@ -22,9 +22,20 @@ class ApiTest {
         override suspend fun monitor(link: MonitorLink) = monitor
     }
 
-    private fun api(f: Falsa) = Api({ listOf(conMonitor, sinMonitor, sinIp) }, f, "1.0")
-    private fun pedir(a: Api, ruta: String, metodo: String = "GET") =
-        runBlocking { a.atender(Peticion(metodo, ruta, InetAddress.getLoopbackAddress())) }
+    private class Memoria(override var equipos: List<Equipo>) : Datos {
+        var clave = "c1"
+        override fun info() = JSONObject().put("nombre", "moto g7")
+        override fun enlaceCelulares() = "wolcentral://vincular?v=1&k=$clave"
+        override fun cambiarClaveCelulares(): String { clave = "c2"; return enlaceCelulares() }
+        override fun qrPng(texto: String) = byteArrayOf(1, 2, 3)
+    }
+
+    private val datos = Memoria(listOf(conMonitor, sinMonitor, sinIp))
+    private fun api(f: Falsa = Falsa(ResultadoMonitor.SinRespuesta, false)) = Api(datos, f, "1.0")
+    private fun pedir(a: Api, ruta: String, metodo: String = "GET", rol: Rol = Rol.CELULAR, cuerpo: String = "") =
+        runBlocking { a.atender(Peticion(metodo, ruta, InetAddress.getLoopbackAddress(), rol, cuerpo)) }
+
+    // ---- Celulares ----
 
     @Test fun listaConEstadoDeCadaUno() {
         val f = Falsa(ResultadoMonitor.Ok(JSONObject().put("equipo", "PC"), "192.168.0.4"), tcp = false)
@@ -33,7 +44,6 @@ class ApiTest {
         val l = r.cuerpo.getJSONArray("equipos")
         assertEquals(3, l.length())
         assertTrue(l.getJSONObject(0).getBoolean("encendida"))
-        assertTrue(l.getJSONObject(0).getBoolean("monitor"))
         assertFalse(l.getJSONObject(0).has("estado"))          // la lista no trae el estado completo
         assertFalse(l.getJSONObject(1).getBoolean("encendida"))
         assertTrue(l.getJSONObject(2).isNull("encendida"))     // sin IP ni Monitor no hay cómo saberlo
@@ -73,9 +83,78 @@ class ApiTest {
     }
 
     @Test fun rutasDesconocidas() {
-        val a = api(Falsa(ResultadoMonitor.SinRespuesta, false))
+        val a = api()
         assertEquals(404, pedir(a, "/").codigo)
         assertEquals(404, pedir(a, "/api/v2/equipos").codigo)
         assertEquals("1.0", pedir(a, "/api/v1/central").cuerpo.getString("version"))
+    }
+
+    // ---- Panel de administración ----
+
+    @Test fun administracionSoloConSuClave() {
+        val a = api()
+        assertEquals(403, pedir(a, "/api/v1/admin/equipos").codigo)
+        assertEquals(403, pedir(a, "/api/v1/admin/vinculo/clave", "POST").codigo)
+        assertEquals("c1", datos.clave)
+        assertEquals(200, pedir(a, "/api/v1/admin/central", rol = Rol.ADMIN).codigo)
+    }
+
+    @Test fun configuracionSinLaClaveDelMonitor() {
+        val r = pedir(api(), "/api/v1/admin/equipos", rol = Rol.ADMIN)
+        val pc = r.cuerpo.getJSONArray("equipos").getJSONObject(0)
+        assertEquals("192.168.0.4", pc.getString("ip"))
+        assertEquals(47811, pc.getJSONObject("monitor").getInt("puerto"))
+        assertFalse(r.cuerpo.toString().contains("clave-del-monitor"))
+    }
+
+    @Test fun altaCambioYBaja() {
+        val a = api()
+        var r = pedir(a, "/api/v1/admin/equipos", "POST", Rol.ADMIN, """{"nombre":"Servidor","mac":"00-11-32-ab-cd-01","ip":"192.168.0.10","puerto":22}""")
+        assertEquals(201, r.codigo)
+        val id = r.cuerpo.getString("id")
+        assertEquals("00:11:32:AB:CD:01", datos.equipos.last().mac)
+
+        r = pedir(a, "/api/v1/admin/equipos/$id", "PUT", Rol.ADMIN, """{"nombre":"Plex","mac":"00:11:32:AB:CD:01","ip":"","puerto":445}""")
+        assertEquals(200, r.codigo)
+        assertEquals("Plex", datos.equipos.last().nombre)
+        assertEquals(445, datos.equipos.last().puerto)
+
+        // El vínculo con el Monitor se conserva al editar desde el panel.
+        pedir(a, "/api/v1/admin/equipos/pc", "PUT", Rol.ADMIN, """{"nombre":"Escritorio","mac":"94:DE:80:6B:62:9D","ip":"192.168.0.4"}""")
+        assertEquals(link, datos.equipos.first { it.id == "pc" }.monitor)
+
+        assertEquals(200, pedir(a, "/api/v1/admin/equipos/$id", "DELETE", Rol.ADMIN).codigo)
+        assertNull(datos.equipos.firstOrNull { it.id == id })
+    }
+
+    @Test fun rechazaDatosInvalidos() {
+        val a = api()
+        listOf(
+            """{"nombre":"","mac":"94:DE:80:6B:62:9D"}""",
+            """{"nombre":"X","mac":"no-es-mac"}""",
+            """{"nombre":"X","mac":"11:22:33:44:55:66","ip":"1.2.3.4/../x"}""",
+            """{"nombre":"X","mac":"11:22:33:44:55:66","puerto":70000}""",
+            "no es json",
+        ).forEach { assertEquals(it, 400, pedir(a, "/api/v1/admin/equipos", "POST", Rol.ADMIN, it).codigo) }
+        assertEquals(3, datos.equipos.size)
+        // Otra PC con una MAC que ya está.
+        val r = pedir(a, "/api/v1/admin/equipos/nb", "PUT", Rol.ADMIN, """{"nombre":"NB","mac":"94:DE:80:6B:62:9D"}""")
+        assertEquals(400, r.codigo)
+    }
+
+    @Test fun altaDesdeElEnlaceDelMonitor() {
+        val enlace = "wolmon://vincular?v=1&n=GAMER&h=192.168.0.9&p=47811&k=Qk1tY3J0eV9jbGF2ZV9kZV9wcnVlYmFfMTIz&m=AA:BB:CC:DD:EE:01"
+        val r = pedir(api(), "/api/v1/admin/equipos", "POST", Rol.ADMIN, JSONObject().put("enlace", enlace).toString())
+        assertEquals(201, r.codigo)
+        assertEquals("GAMER", datos.equipos.last().nombre)
+        assertNotNull(datos.equipos.last().monitor)
+        assertFalse(r.cuerpo.toString().contains("Qk1tY3J0eV9jbGF2ZV9kZV9wcnVlYmFfMTIz"))
+    }
+
+    @Test fun claveDeLosCelulares() {
+        val a = api()
+        assertTrue(pedir(a, "/api/v1/admin/vinculo", rol = Rol.ADMIN).cuerpo.getString("enlace").endsWith("k=c1"))
+        assertEquals("image/png", pedir(a, "/api/v1/admin/vinculo.png", rol = Rol.ADMIN).tipo)
+        assertTrue(pedir(a, "/api/v1/admin/vinculo/clave", "POST", Rol.ADMIN).cuerpo.getString("enlace").endsWith("k=c2"))
     }
 }

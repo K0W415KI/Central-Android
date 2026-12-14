@@ -14,22 +14,34 @@ import java.net.URL
 @RunWith(AndroidJUnit4::class)
 class ServidorTest {
     private val clave = "clave-de-prueba-0123456789abcdef"
-    private val accesos = mutableListOf<InetAddress>()
+    private val admin = "clave-admin-0123456789abcdefghij"
+    private val accesos = mutableListOf<Peticion>()
     private lateinit var s: Servidor
 
     @Before fun iniciar() {
-        s = Servidor(0, { clave }, { p ->
-            if (p.ruta == "/hola") Respuesta(200, JSONObject().put("metodo", p.metodo)) else Respuesta.error(404, "no_existe")
-        }, alAcceder = { accesos += it })
+        s = Servidor(
+            0, { mapOf(Rol.ADMIN to admin, Rol.CELULAR to clave) },
+            { p ->
+                if (p.ruta == "/hola") Respuesta(200, JSONObject().put("metodo", p.metodo).put("rol", p.rol.name).put("cuerpo", p.cuerpo))
+                else Respuesta.error(404, "no_existe")
+            },
+            alAcceder = { accesos += it },
+            publico = { ruta -> if (ruta == "/") Respuesta(200, "<h1>panel</h1>".toByteArray(), "text/html") else null },
+        )
         s.iniciar()
     }
 
     @After fun detener() = s.detener()
 
-    private fun pedir(ruta: String, key: String? = clave, metodo: String = "GET"): Pair<Int, String> {
+    private fun pedir(ruta: String, key: String? = clave, metodo: String = "GET", cuerpo: String? = null): Pair<Int, String> {
         val c = URL("http://127.0.0.1:${s.puertoReal}$ruta").openConnection() as HttpURLConnection
         c.requestMethod = metodo
         key?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+        if (cuerpo != null) {
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.outputStream.use { it.write(cuerpo.toByteArray()) }
+        }
         val code = c.responseCode
         val body = (if (code < 400) c.inputStream else c.errorStream).bufferedReader().use { it.readText() }
         c.disconnect()
@@ -40,7 +52,25 @@ class ServidorTest {
         val (code, body) = pedir("/hola")
         assertEquals(200, code)
         assertEquals("GET", JSONObject(body).getString("metodo"))
+        assertEquals("CELULAR", JSONObject(body).getString("rol"))
         assertEquals(1, accesos.size)
+    }
+
+    @Test fun distingueLaClaveDeAdministracion() {
+        assertEquals("ADMIN", JSONObject(pedir("/hola", key = admin).second).getString("rol"))
+    }
+
+    @Test fun leeElCuerpo() {
+        val (code, body) = pedir("/hola", metodo = "POST", cuerpo = """{"nombre":"Señal ñ"}""")
+        assertEquals(200, code)
+        assertEquals("""{"nombre":"Señal ñ"}""", JSONObject(body).getString("cuerpo"))
+    }
+
+    @Test fun paginaDelPanelSinClave() {
+        val (code, body) = pedir("/", key = null)
+        assertEquals(200, code)
+        assertEquals("<h1>panel</h1>", body)
+        assertTrue(accesos.isEmpty())
     }
 
     @Test fun sinClaveOClaveErronea401() {

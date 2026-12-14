@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="robots" content="noindex">
+  <title>Central</title>
+  <link rel="stylesheet" href="/panel.css">
+  <script src="/panel.js" defer></script>
+</head>
+<body>
+  <!-- Entrada: la clave de administración se muestra en la pantalla de la Central -->
+  <main id="entrar" class="entrar" hidden>
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="40" height="40"><path d="M10 22 24 10l14 12v16H10Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"/><circle cx="24" cy="29" r="3.5" fill="currentColor"/></svg>
+    </div>
+    <h1>Central</h1>
+    <p class="suave">Panel de administración. Escaneá el código de <b>Administrar desde otro equipo</b> en la Central, o pegá la clave.</p>
+    <form id="form-entrar" class="tarjeta">
+      <label for="clave">Clave de administración</label>
+      <input id="clave" type="password" autocomplete="current-password" required spellcheck="false">
+      <p id="error-entrar" class="error" role="alert" hidden></p>
+      <button type="submit" class="primario">Entrar</button>
+    </form>
+  </main>
+
+  <div id="panel" hidden>
+    <header class="barra">
+      <div class="marca">
+        <svg viewBox="0 0 48 48" width="28" height="28" aria-hidden="true"><path d="M10 22 24 10l14 12v16H10Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"/><circle cx="24" cy="29" r="3.5" fill="currentColor"/></svg>
+        <span id="titulo">Central</span>
+      </div>
+      <div class="acciones-barra">
+        <button id="actualizar" class="icono" title="Actualizar" aria-label="Actualizar">⟳</button>
+        <button id="salir" class="texto">Salir</button>
+      </div>
+    </header>
+
+    <main class="contenido">
+      <p id="aviso" class="aviso" role="status" hidden></p>
+
+      <section aria-labelledby="t-equipos">
+        <div class="titulo-seccion">
+          <h2 id="t-equipos">Equipos</h2>
+          <div class="botones">
+            <button id="desde-monitor" class="secundario">Desde el Monitor</button>
+            <button id="nuevo" class="primario">Agregar</button>
+          </div>
+        </div>
+        <p class="suave">La Central reenvía a estos equipos los pedidos de los celulares. Encenderlos y ver cómo están se hace desde Wake on LAN y el Monitor del sistema.</p>
+        <div id="equipos" class="lista"></div>
+        <p id="sin-equipos" class="suave" hidden>Todavía no hay equipos. Agregalos a mano o con el enlace del Monitor del sistema.</p>
+      </section>
+
+      <div class="columnas">
+        <section aria-labelledby="t-central" class="tarjeta">
+          <h2 id="t-central">Este celular</h2>
+          <dl id="info" class="datos"></dl>
+        </section>
+
+        <section aria-labelledby="t-celulares" class="tarjeta">
+          <h2 id="t-celulares">Celulares vinculados</h2>
+          <p class="suave">Para vincular un celular, escaneá este código desde Wake on LAN.</p>
+          <div class="qr"><img id="qr" alt="Código para vincular un celular" hidden></div>
+          <div class="botones">
+            <button id="ver-qr" class="secundario">Mostrar código</button>
+            <button id="clave-celulares" class="peligro">Cambiar clave</button>
+          </div>
+        </section>
+      </div>
+
+      <section aria-labelledby="t-accesos" class="tarjeta">
+        <h2 id="t-accesos">Últimos accesos</h2>
+        <ol id="accesos" class="accesos"></ol>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="dialogo-equipo">
+    <form id="form-equipo" method="dialog">
+      <h2 id="titulo-equipo">Nuevo equipo</h2>
+      <label for="e-nombre">Nombre</label>
+      <input id="e-nombre" maxlength="60" required>
+      <label for="e-mac">MAC</label>
+      <input id="e-mac" required spellcheck="false" placeholder="94:DE:80:6B:62:9D">
+      <small class="suave">En la PC: <code>ipconfig /all</code> › Dirección física.</small>
+      <label for="e-ip">IP en casa (opcional)</label>
+      <input id="e-ip" spellcheck="false" placeholder="192.168.0.4">
+      <label for="e-puerto">Puerto para ver si está prendida</label>
+      <input id="e-puerto" type="number" min="1" max="65535" value="3389">
+      <small id="e-monitor" class="suave" hidden>Con Monitor del sistema: el estado sale de ahí.</small>
+      <p id="error-equipo" class="error" role="alert" hidden></p>
+      <div class="botones fin">
+        <button type="button" id="cancelar-equipo" class="texto">Cancelar</button>
+        <button type="submit" class="primario">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-monitor">
+    <form id="form-monitor" method="dialog">
+      <h2>Desde el Monitor del sistema</h2>
+      <p class="suave">En la PC, en el Monitor: <b>Ajustes › Privacidad › Celular</b>. Copiá el enlace <code>wolmon://…</code> del código y pegalo acá.</p>
+      <label for="m-enlace">Enlace</label>
+      <textarea id="m-enlace" rows="3" required spellcheck="false"></textarea>
+      <p id="error-monitor" class="error" role="alert" hidden></p>
+      <div class="botones fin">
+        <button type="button" id="cancelar-monitor" class="texto">Cancelar</button>
+        <button type="submit" class="primario">Agregar</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>
