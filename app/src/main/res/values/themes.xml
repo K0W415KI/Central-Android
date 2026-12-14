@@ -1,0 +1,6 @@
+<resources>
+    <!-- Fondo de ventana igual al de Compose para evitar el destello blanco al abrir -->
+    <style name="Theme.Central" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+    </style>
+</resources>

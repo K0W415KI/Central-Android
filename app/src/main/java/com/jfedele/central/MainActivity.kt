@@ -1,0 +1,301 @@
+package com.jfedele.central
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.jfedele.central.ui.CentralTheme
+import com.jfedele.central.ui.LocalStatusColors
+import com.jfedele.central.ui.Tabular
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { CentralTheme { CentralApp(Almacen(this)) } }
+    }
+}
+
+@SuppressLint("BatteryLife")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CentralApp(almacen: Almacen) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val estado by CentralService.estadoPublico.collectAsStateWithLifecycle()
+    var equipos by remember { mutableStateOf(almacen.equipos) }
+    var ips by remember { mutableStateOf(Red.direcciones()) }
+    var sinRestriccion by remember { mutableStateOf(true) }
+    var manual by remember { mutableStateOf<Equipo?>(null) }
+    var mostrarQr by remember { mutableStateOf(false) }
+    var clave by remember { mutableStateOf(almacen.clave) }
+
+    fun guardar(lista: List<Equipo>) { equipos = lista; almacen.equipos = lista }
+    fun aviso(t: String) = scope.launch { snackbar.showSnackbar(t) }
+
+    // Al volver a la pantalla: direcciones (Tailscale pudo prenderse) y permiso de batería.
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            ips = Red.direcciones()
+            sinRestriccion = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+        }
+    }
+
+    val permisoNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        CentralService.iniciar(ctx)
+    }
+    fun activar() {
+        if (Build.VERSION.SDK_INT >= 33) permisoNotif.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else CentralService.iniciar(ctx)
+    }
+
+    fun escanear() {
+        val opts = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(ctx, opts).startScan()
+            .addOnSuccessListener { code ->
+                val v = code.rawValue?.let { VinculoMonitor.parse(it) }
+                when {
+                    v == null -> aviso("Ese código no es del Monitor del sistema")
+                    v.comoEquipo() == null -> manual = Equipo(nombre = v.nombre, mac = "", monitor = v.link,
+                        ip = v.link.hosts.firstOrNull { !Red.esTailscale(it) } ?: "")
+                    else -> {
+                        val nuevo = v.comoEquipo()!!
+                        val previo = equipos.firstOrNull { Red.normalizarMac(it.mac) == nuevo.mac }
+                        guardar(if (previo != null) equipos.map { if (it.id == previo.id) nuevo.copy(id = previo.id) else it } else equipos + nuevo)
+                        aviso("${nuevo.nombre} quedó guardada")
+                    }
+                }
+            }
+            .addOnFailureListener { aviso("No se pudo abrir el escáner") }
+    }
+
+    Scaffold(
+        topBar = { LargeTopAppBar(title = { Text("Central", Modifier.semantics { heading() }) }) },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { TarjetaEstado(estado, ips, almacen.puerto, onActivar = ::activar, onDetener = { CentralService.detener(ctx) }) }
+            if (!sinRestriccion) item {
+                Aviso(
+                    Icons.Rounded.BatteryAlert,
+                    "Android puede cortar la Central para ahorrar batería. Permitile funcionar sin restricciones.",
+                    "Permitir",
+                ) {
+                    ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+                }
+            }
+            if (ips.none { Red.esTailscale(it) }) item {
+                Aviso(
+                    Icons.Rounded.VpnKeyOff,
+                    "Tailscale no está activo en este celular: sólo vas a poder usar la Central desde casa.",
+                    null,
+                ) {}
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Equipos", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { manual = Equipo(nombre = "", mac = "") }) { Text("Cargar a mano") }
+                }
+            }
+            if (equipos.isEmpty()) item {
+                Text(
+                    "Escaneá el código del Monitor del sistema de cada PC (Ajustes › Privacidad › Celular), o cargala a mano.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(equipos, key = { it.id }) { e ->
+                TarjetaEquipo(e, onEditar = { manual = e }, onBorrar = { guardar(equipos.filterNot { it.id == e.id }) })
+            }
+            item {
+                OutlinedButton(onClick = ::escanear, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Icon(Icons.Rounded.QrCodeScanner, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Escanear código del Monitor")
+                }
+            }
+            item {
+                Button(onClick = { mostrarQr = true }, enabled = estado.activa, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Icon(Icons.Rounded.PhoneAndroid, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Vincular un celular")
+                }
+            }
+        }
+    }
+
+    manual?.let { e ->
+        DialogoEquipo(e, onCancelar = { manual = null }) { listo ->
+            guardar(if (equipos.any { it.id == listo.id }) equipos.map { if (it.id == listo.id) listo else it } else equipos + listo)
+            manual = null
+        }
+    }
+
+    if (mostrarQr) {
+        DialogoQr(
+            enlace = Vinculo.enlace(Build.MODEL ?: "Central", ips, almacen.puerto, clave),
+            sinTailscale = ips.none { Red.esTailscale(it) },
+            onCambiarClave = { clave = almacen.cambiarClave(); aviso("Clave nueva: los celulares vinculados tienen que volver a escanear") },
+            onCerrar = { mostrarQr = false },
+        )
+    }
+}
+
+@Composable
+private fun TarjetaEstado(estado: EstadoCentral, ips: List<String>, puerto: Int, onActivar: () -> Unit, onDetener: () -> Unit) {
+    val st = LocalStatusColors.current
+    val cs = MaterialTheme.colorScheme
+    Surface(shape = MaterialTheme.shapes.large, color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (estado.activa) Icons.Rounded.CheckCircle else Icons.Rounded.PowerOff, null,
+                    tint = if (estado.activa) st.online else cs.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (estado.activa) "Atendiendo pedidos" else "Apagada",
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
+                )
+                Switch(checked = estado.activa, onCheckedChange = { if (it) onActivar() else onDetener() })
+            }
+            Spacer(Modifier.height(8.dp))
+            val ts = ips.firstOrNull { Red.esTailscale(it) }
+            val lan = ips.firstOrNull { !Red.esTailscale(it) }
+            Text("Tailscale: ${ts ?: "inactivo"}", style = MaterialTheme.typography.bodyMedium.merge(Tabular), color = cs.onSurfaceVariant)
+            Text("En casa: ${lan ?: "sin Wi-Fi"} · puerto $puerto", style = MaterialTheme.typography.bodyMedium.merge(Tabular), color = cs.onSurfaceVariant)
+            estado.ultimo?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
+            estado.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.error) }
+        }
+    }
+}
+
+@Composable
+private fun Aviso(icono: androidx.compose.ui.graphics.vector.ImageVector, texto: String, accion: String?, onAccion: () -> Unit) {
+    val st = LocalStatusColors.current
+    Surface(shape = MaterialTheme.shapes.medium, color = st.wakingContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icono, null, tint = st.waking)
+            Spacer(Modifier.width(12.dp))
+            Text(texto, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            if (accion != null) TextButton(onClick = onAccion) { Text(accion) }
+        }
+    }
+}
+
+@Composable
+private fun TarjetaEquipo(e: Equipo, onEditar: () -> Unit, onBorrar: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(onClick = onEditar, shape = MaterialTheme.shapes.large, color = cs.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Computer, null, tint = cs.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(e.nombre, style = MaterialTheme.typography.titleMedium)
+                Text(e.mac, style = MaterialTheme.typography.bodySmall.merge(Tabular), color = cs.onSurfaceVariant)
+                Text(
+                    if (e.monitor != null) "Con Monitor del sistema" else if (e.ip.isNotBlank()) "Estado por ${e.ip}:${e.puerto}" else "Sin chequeo de estado",
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onBorrar) { Icon(Icons.Rounded.Delete, "Quitar ${e.nombre}") }
+        }
+    }
+}
+
+@Composable
+private fun DialogoEquipo(inicial: Equipo, onCancelar: () -> Unit, onGuardar: (Equipo) -> Unit) {
+    var nombre by remember { mutableStateOf(inicial.nombre) }
+    var mac by remember { mutableStateOf(inicial.mac) }
+    var ip by remember { mutableStateOf(inicial.ip) }
+    var puerto by remember { mutableStateOf(inicial.puerto.toString()) }
+    val macOk = Red.macValida(mac)
+    AlertDialog(
+        onDismissRequest = onCancelar,
+        title = { Text(if (inicial.nombre.isBlank()) "Nuevo equipo" else "Editar equipo") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(nombre, { nombre = it }, label = { Text("Nombre") }, singleLine = true)
+                OutlinedTextField(
+                    mac, { mac = it }, label = { Text("MAC") }, singleLine = true,
+                    isError = mac.isNotBlank() && !macOk,
+                    supportingText = { Text("En la PC: ipconfig /all › Dirección física") },
+                )
+                OutlinedTextField(ip, { ip = it }, label = { Text("IP en casa (opcional)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                if (inicial.monitor == null) {
+                    OutlinedTextField(puerto, { puerto = it.filter(Char::isDigit) }, label = { Text("Puerto para ver si está prendida") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = nombre.isNotBlank() && macOk, onClick = {
+                onGuardar(inicial.copy(nombre = nombre.trim(), mac = Red.normalizarMac(mac), ip = ip.trim(),
+                    puerto = puerto.toIntOrNull()?.takeIf { it in 1..65535 } ?: 3389))
+            }) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onCancelar) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun DialogoQr(enlace: String, sinTailscale: Boolean, onCambiarClave: () -> Unit, onCerrar: () -> Unit) {
+    val qr = remember(enlace) { Vinculo.qr(enlace) }
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { Text("Vincular un celular") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(qr, "Código para vincular", Modifier.size(260.dp))
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "En Wake on LAN tocá el ícono de QR y escaneá este código." +
+                        if (sinTailscale) " Sin Tailscale activo, el celular sólo va a llegar a la Central desde casa." else "",
+                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onCerrar) { Text("Listo") } },
+        dismissButton = { TextButton(onClick = onCambiarClave) { Text("Cambiar clave") } },
+    )
+}
