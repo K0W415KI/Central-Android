@@ -106,8 +106,19 @@ data class VinculoMonitor(val nombre: String, val mac: String?, val link: Monito
  * Van en el almacenamiento protegido por dispositivo: así la Central puede arrancar después de un reinicio aunque
  * nadie haya puesto el PIN todavía (el celular queda en casa, enchufado y sin nadie que lo desbloquee).
  */
-class Almacen(context: Context) {
+class Almacen(context: Context) : GuardaCuenta {
     private val prefs = abrir(context.applicationContext)
+
+    // Usuario del panel (la contraseña, sólo como hash PBKDF2; ver Cuenta).
+    override var usuario: String?
+        get() = prefs.getString("panelUsuario", null)
+        set(v) { prefs.edit().putString("panelUsuario", v).apply() }
+    override var contrasena: String?
+        get() = prefs.getString("panelContrasena", null)
+        set(v) { prefs.edit().putString("panelContrasena", v).apply() }
+    override var sesiones: String?
+        get() = prefs.getString("panelSesiones", null)
+        set(v) { prefs.edit().putString("panelSesiones", v).commit() }
 
     var equipos: List<Equipo>
         get() = Equipo.listaDesdeJson(prefs.getString("equipos", null))

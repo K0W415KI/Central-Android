@@ -10,18 +10,44 @@
   <script src="/panel.js" defer></script>
 </head>
 <body>
-  <!-- Entrada: la clave de administración se muestra en la pantalla de la Central -->
+  <!-- Entrada con usuario y contraseña -->
   <main id="entrar" class="entrar" hidden>
     <div class="logo" aria-hidden="true">
       <svg viewBox="0 0 48 48" width="40" height="40"><path d="M10 22 24 10l14 12v16H10Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"/><circle cx="24" cy="29" r="3.5" fill="currentColor"/></svg>
     </div>
     <h1>Central</h1>
-    <p class="suave">Panel de administración. Escaneá el código de <b>Administrar desde otro equipo</b> en la Central, o pegá la clave.</p>
+    <p class="suave">Panel de administración.</p>
+    <p id="sin-usuario" class="aviso" hidden>Todavía no hay usuario. En la Central tocá <b>Administrar desde otro equipo</b> y escaneá el código: ahí lo creás.</p>
     <form id="form-entrar" class="tarjeta">
-      <label for="clave">Clave de administración</label>
-      <input id="clave" type="password" autocomplete="current-password" required spellcheck="false">
+      <label for="usuario">Usuario</label>
+      <input id="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label for="contrasena">Contraseña</label>
+      <input id="contrasena" type="password" autocomplete="current-password" required>
+      <label class="tilde"><input id="recordar" type="checkbox"> Recordar en este equipo (30 días)</label>
       <p id="error-entrar" class="error" role="alert" hidden></p>
       <button type="submit" class="primario">Entrar</button>
+    </form>
+  </main>
+
+  <!-- Primera vez: se llega con el código QR de la Central (prueba de que se tiene el celular en la mano) -->
+  <main id="crear" class="entrar" hidden>
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="40" height="40"><path d="M10 22 24 10l14 12v16H10Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round"/><circle cx="24" cy="29" r="3.5" fill="currentColor"/></svg>
+    </div>
+    <h1>Creá tu usuario</h1>
+    <p class="suave">Con este usuario y contraseña vas a entrar al panel desde cualquier navegador de tu casa o de Tailscale.</p>
+    <form id="form-crear" class="tarjeta">
+      <label for="c-usuario">Usuario</label>
+      <input id="c-usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="32" pattern="[A-Za-z0-9._\-]{3,32}">
+      <small class="suave">De 3 a 32 letras, números, punto o guion.</small>
+      <label for="c-contrasena">Contraseña</label>
+      <input id="c-contrasena" type="password" autocomplete="new-password" required minlength="10">
+      <small class="suave">Al menos 10 caracteres.</small>
+      <label for="c-repetir">Repetila</label>
+      <input id="c-repetir" type="password" autocomplete="new-password" required minlength="10">
+      <label class="tilde"><input id="c-recordar" type="checkbox"> Recordar en este equipo (30 días)</label>
+      <p id="error-crear" class="error" role="alert" hidden></p>
+      <button type="submit" class="primario">Crear y entrar</button>
     </form>
   </main>
 
@@ -71,6 +97,15 @@
         </section>
       </div>
 
+      <section aria-labelledby="t-cuenta" class="tarjeta">
+        <h2 id="t-cuenta">Tu cuenta</h2>
+        <p id="cuenta-texto" class="suave"></p>
+        <div class="botones">
+          <button id="cambiar-contrasena" class="secundario">Cambiar contraseña</button>
+          <button id="cerrar-sesion" class="secundario">Cerrar sesión</button>
+        </div>
+      </section>
+
       <section aria-labelledby="t-accesos" class="tarjeta">
         <h2 id="t-accesos">Últimos accesos</h2>
         <ol id="accesos" class="accesos"></ol>
@@ -95,6 +130,25 @@
       <div class="botones fin">
         <button type="button" id="cancelar-equipo" class="texto">Cancelar</button>
         <button type="submit" class="primario">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-contrasena">
+    <form id="form-contrasena" method="dialog">
+      <h2>Cambiar contraseña</h2>
+      <input id="p-usuario" autocomplete="username" hidden>
+      <label for="p-actual">Contraseña actual</label>
+      <input id="p-actual" type="password" autocomplete="current-password" required>
+      <label for="p-nueva">Contraseña nueva</label>
+      <input id="p-nueva" type="password" autocomplete="new-password" required minlength="10">
+      <label for="p-repetir">Repetila</label>
+      <input id="p-repetir" type="password" autocomplete="new-password" required minlength="10">
+      <small class="suave">Se cierran las sesiones abiertas en otros equipos.</small>
+      <p id="error-contrasena" class="error" role="alert" hidden></p>
+      <div class="botones fin">
+        <button type="button" id="cancelar-contrasena" class="texto">Cancelar</button>
+        <button type="submit" class="primario">Cambiar</button>
       </div>
     </form>
   </dialog>

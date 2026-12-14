@@ -15,8 +15,13 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 
-/** Con qué clave entró el pedido: la de los celulares vinculados o la del panel de administración. */
-enum class Rol { CELULAR, ADMIN }
+/**
+ * Con qué entró el pedido: la clave de los celulares vinculados, la clave de administración del QR (prueba de que
+ * se tiene el celular en la mano) o una sesión del panel abierta con usuario y contraseña.
+ */
+enum class Rol { CELULAR, ADMIN, PANEL;
+    val administra: Boolean get() = this == ADMIN || this == PANEL
+}
 
 class Peticion(
     val metodo: String,
@@ -24,6 +29,8 @@ class Peticion(
     val ip: InetAddress,
     val rol: Rol = Rol.CELULAR,
     val cuerpo: String = "",
+    /** El valor de `Authorization: Bearer …` (clave o token de sesión), si vino. */
+    val credencial: String? = null,
 ) {
     /** El cuerpo como JSON, o null si no lo es. */
     fun json(): JSONObject? = runCatching { JSONObject(cuerpo) }.getOrNull()
@@ -48,16 +55,17 @@ class Respuesta(
 
 /**
  * Servidor HTTP mínimo de la Central: una petición por conexión.
- * Atiende la red de casa y Tailscale (nunca internet). Las páginas del panel ([publico]) se entregan sin clave
- * porque no traen datos; todo lo demás exige `Authorization: Bearer <clave>` y, con 10 claves erróneas en un
- * minuto desde una dirección, la bloquea con 429 hasta que pase el minuto.
+ * Atiende la red de casa y Tailscale (nunca internet). [publico] atiende sin credencial lo que no trae datos
+ * (páginas del panel) y el inicio de sesión; si devuelve 401 cuenta como intento fallido. Todo lo demás exige
+ * `Authorization: Bearer <clave o token>`. Con 10 intentos fallidos en un minuto desde una dirección, la bloquea
+ * con 429 hasta que pase el minuto.
  */
 class Servidor(
     private val puerto: Int,
-    private val claves: () -> Map<Rol, String>,
+    private val autenticar: (String) -> Rol?,
     private val atender: suspend (Peticion) -> Respuesta,
     private val alAcceder: (Peticion) -> Unit = {},
-    private val publico: (String) -> Respuesta? = { null },
+    private val publico: (Peticion) -> Respuesta? = { null },
     private val reloj: () -> Long = System::currentTimeMillis,
     private val permitida: (InetAddress) -> Boolean = Red::permitida,
 ) {
@@ -104,22 +112,24 @@ class Servidor(
             if (i <= 0) null else it.substring(0, i).trim().lowercase() to it.substring(i + 1).trim()
         }.toMap()
         if (!permitida(ip)) return@use escribir(s, Respuesta.error(403, "fuera_de_la_red"))
-        if (metodo == "GET") publico(ruta)?.let { return@use escribir(s, it) }
-        val r = when {
-            bloqueada(ip) -> Respuesta.error(429, "demasiados_intentos")
-            else -> when (val rol = rol(headers["authorization"])) {
-                null -> { anotarFallo(ip); Respuesta.error(401, "clave") }
-                else -> {
-                    val largo = headers["content-length"]?.toIntOrNull() ?: 0
-                    if (largo > MAX_CUERPO) Respuesta.error(413, "demasiado_grande")
-                    else {
-                        val cuerpo = leerCuerpo(entrada, largo) ?: return@use
-                        val p = Peticion(metodo, ruta, ip, rol, cuerpo)
-                        runCatching { atender(p) }.getOrElse { Respuesta.error(500, "error_interno") }
-                            .also { alAcceder(p) }
-                    }
-                }
-            }
+        val largo = headers["content-length"]?.toIntOrNull() ?: 0
+        if (largo > MAX_CUERPO) return@use escribir(s, Respuesta.error(413, "demasiado_grande"))
+        val cuerpo = leerCuerpo(entrada, largo) ?: return@use
+        val credencial = headers["authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
+        val base = Peticion(metodo, ruta, ip, Rol.CELULAR, cuerpo, credencial)
+        if (metodo == "GET") publico(base)?.let { return@use escribir(s, it) }
+        if (bloqueada(ip)) return@use escribir(s, Respuesta.error(429, "demasiados_intentos"))
+        publico(base)?.let {
+            if (it.codigo == 401) anotarFallo(ip)
+            return@use escribir(s, it)
+        }
+        val rol = credencial?.takeIf { it.isNotEmpty() }?.let(autenticar)
+        val r = if (rol == null) {
+            anotarFallo(ip)
+            Respuesta.error(401, "clave")
+        } else {
+            val p = Peticion(metodo, ruta, ip, rol, cuerpo, credencial)
+            runCatching { atender(p) }.getOrElse { Respuesta.error(500, "error_interno") }.also { alAcceder(p) }
         }
         escribir(s, r)
     }
@@ -146,17 +156,6 @@ class Servidor(
             leidos += n
         }
         return String(b, Charsets.UTF_8)
-    }
-
-    /** El rol de la clave recibida, o null si no coincide con ninguna. Se comparan todas en tiempo constante. */
-    private fun rol(h: String?): Rol? {
-        if (h == null || !h.startsWith("Bearer ", ignoreCase = true)) return null
-        val dada = h.substring(7).trim().toByteArray()
-        var encontrado: Rol? = null
-        claves().forEach { (rol, clave) ->
-            if (clave.isNotEmpty() && MessageDigest.isEqual(dada, clave.toByteArray()) && encontrado == null) encontrado = rol
-        }
-        return encontrado
     }
 
     @Synchronized private fun bloqueada(ip: InetAddress): Boolean {
@@ -193,5 +192,14 @@ class Servidor(
 
     companion object {
         private const val MAX_CUERPO = 16 * 1024
+
+        /** Autenticación por claves fijas (se comparan todas, en tiempo constante). */
+        fun porClaves(claves: () -> Map<Rol, String>): (String) -> Rol? = { dada ->
+            var encontrado: Rol? = null
+            claves().forEach { (rol, clave) ->
+                if (clave.isNotEmpty() && MessageDigest.isEqual(dada.toByteArray(), clave.toByteArray()) && encontrado == null) encontrado = rol
+            }
+            encontrado
+        }
     }
 }

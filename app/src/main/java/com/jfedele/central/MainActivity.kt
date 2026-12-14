@@ -136,8 +136,8 @@ fun CentralApp(almacen: Almacen) {
         DialogoQr(
             titulo = "Administrar desde otro equipo",
             enlace = Vinculo.panel(host, almacen.puerto, claveAdmin),
-            texto = "Escaneá el código con el celular o la PC desde donde quieras administrar, o abrí " +
-                "http://$host:${almacen.puerto} y pegá la clave. Ese equipo tiene que estar en tu casa o en Tailscale.",
+            texto = "Panel: http://$host:${almacen.puerto}\n\nEntrá con tu usuario y contraseña. La primera vez, escaneá " +
+                "este código para crearlos. Sirve desde cualquier equipo de tu casa o con Tailscale.",
             onCambiarClave = {
                 claveAdmin = almacen.cambiarClaveAdmin()
                 aviso("Clave de administración nueva: los paneles abiertos se cierran")

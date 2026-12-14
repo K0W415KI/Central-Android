@@ -2,17 +2,30 @@
 // Panel de administración de la Central. Todo el texto se pone con textContent (nunca innerHTML con datos).
 
 const $ = (id) => document.getElementById(id);
-const CLAVE = "central.clave";
-let equipos = [];        // configuración (admin/equipos) + estado (equipos)
+const LLAVE = "central.llave";   // clave del QR de la Central: sólo en esta pestaña
+const TOKEN = "central.token";   // sesión con usuario y contraseña: en esta pestaña, o en el equipo con «Recordar»
+let equipos = [];
 let editando = null;     // id del equipo en el diálogo, o null si es nuevo
 let qrUrl = null;
 let temporizador = null;
+
+const token = () => sessionStorage.getItem(TOKEN) || localStorage.getItem(TOKEN);
+const credencial = () => sessionStorage.getItem(LLAVE) || token();
+
+function guardarToken(t, recordar) {
+  sessionStorage.removeItem(TOKEN); localStorage.removeItem(TOKEN);
+  (recordar ? localStorage : sessionStorage).setItem(TOKEN, t);
+}
+
+function olvidar() {
+  sessionStorage.removeItem(LLAVE); sessionStorage.removeItem(TOKEN); localStorage.removeItem(TOKEN);
+}
 
 // La clave llega en el fragmento (#clave=…) desde el QR de la Central: se guarda sólo en esta pestaña y se borra de la barra.
 function tomarClaveDelEnlace() {
   const m = location.hash.match(/clave=([^&]+)/);
   if (m) {
-    sessionStorage.setItem(CLAVE, decodeURIComponent(m[1]));
+    sessionStorage.setItem(LLAVE, decodeURIComponent(m[1]));
     history.replaceState(null, "", location.pathname);
   }
 }
@@ -21,34 +34,59 @@ class ErrorApi extends Error {
   constructor(estado, datos) { super(datos?.detalle || datos?.error || `error ${estado}`); this.estado = estado; this.datos = datos; }
 }
 
-async function api(metodo, ruta, cuerpo) {
-  const clave = sessionStorage.getItem(CLAVE);
-  const opciones = { method: metodo, headers: { Authorization: `Bearer ${clave}` }, cache: "no-store" };
+async function pedir(metodo, ruta, cuerpo, conCredencial) {
+  const opciones = { method: metodo, headers: {}, cache: "no-store" };
+  if (conCredencial) opciones.headers.Authorization = `Bearer ${credencial()}`;
   if (cuerpo !== undefined) {
     opciones.headers["Content-Type"] = "application/json";
     opciones.body = JSON.stringify(cuerpo);
   }
   const r = await fetch(ruta, opciones);
-  if (r.status === 401 || r.status === 403) { salir("La clave no es válida o cambió."); throw new ErrorApi(r.status); }
-  if (r.status === 429) throw new ErrorApi(429, { detalle: "Demasiados intentos con una clave errónea. Esperá un minuto." });
+  if (r.status === 429) throw new ErrorApi(429, { detalle: "Demasiados intentos fallidos. Esperá un minuto." });
   const tipo = r.headers.get("Content-Type") || "";
   const datos = tipo.includes("json") ? await r.json() : await r.blob();
   if (!r.ok) throw new ErrorApi(r.status, datos);
   return datos;
 }
 
-function mostrar(vista) {
-  $("entrar").hidden = vista !== "entrar";
-  $("panel").hidden = vista !== "panel";
+/** Pedido con la sesión (o la clave del QR). Si ya no vale, vuelve a la pantalla de entrada. */
+async function api(metodo, ruta, cuerpo) {
+  try {
+    return await pedir(metodo, ruta, cuerpo, true);
+  } catch (e) {
+    if (e.estado === 401 || (e.estado === 403 && e.datos?.error === "solo_administracion")) salir("La sesión venció o la contraseña cambió. Entrá de nuevo.");
+    throw e;
+  }
 }
 
-function salir(motivo) {
-  sessionStorage.removeItem(CLAVE);
+function mostrar(vista) {
+  for (const v of ["entrar", "crear", "panel"]) $(v).hidden = vista !== v;
+}
+
+async function salir(motivo) {
   clearInterval(temporizador);
-  mostrar("entrar");
+  const t = token();
+  if (t && !motivo) pedir("DELETE", "/api/v1/admin/sesion", undefined, true).catch(() => {});
+  olvidar();
+  await pantallaEntrar();
   const e = $("error-entrar");
   e.hidden = !motivo;
   e.textContent = motivo || "";
+}
+
+async function pantallaEntrar() {
+  let hay = true;
+  try { hay = (await pedir("GET", "/api/v1/sesion")).hayUsuario; } catch { /* sin conexión: se muestra igual */ }
+  $("sin-usuario").hidden = hay;
+  $("form-entrar").hidden = !hay;
+  mostrar("entrar");
+  if (hay) $("usuario").focus();
+}
+
+async function iniciarSesion(usuario, contrasena, recordar) {
+  const s = await pedir("POST", "/api/v1/sesion", { usuario, contrasena, recordar });
+  sessionStorage.removeItem(LLAVE);
+  guardarToken(s.token, recordar);
 }
 
 function avisar(texto, ok = false) {
@@ -65,10 +103,13 @@ function avisar(texto, ok = false) {
 async function cargar() {
   try {
     // Sólo la configuración de la Central: encender y ver el estado de cada PC es tarea de WOL y del Monitor.
-    const [info, config] = await Promise.all([api("GET", "/api/v1/admin/central"), api("GET", "/api/v1/admin/equipos")]);
+    const [info, config, cuenta] = await Promise.all([
+      api("GET", "/api/v1/admin/central"), api("GET", "/api/v1/admin/equipos"), api("GET", "/api/v1/admin/usuario"),
+    ]);
     equipos = config.equipos;
     pintarInfo(info);
     pintarEquipos();
+    pintarCuenta(cuenta);
   } catch (e) {
     if (e.estado !== 401 && e.estado !== 403) avisar(`No se pudo actualizar: ${e.message}`);
   }
@@ -246,6 +287,61 @@ async function cambiarClaveCelulares() {
   } catch (err) { avisar(`No se pudo cambiar la clave: ${err.message}`); }
 }
 
+// ---------- Cuenta ----------
+
+let usuarioActual = null;
+
+function pintarCuenta(c) {
+  usuarioActual = c.usuario;
+  const como = c.rol === "ADMIN" ? "con el código de la Central" : token() && localStorage.getItem(TOKEN) ? "recordada en este equipo" : "en esta pestaña";
+  $("cuenta-texto").textContent = c.usuario ? `Usuario: ${c.usuario} · sesión ${como}.` : "Todavía no hay usuario creado.";
+  $("cambiar-contrasena").hidden = !c.usuario;
+}
+
+async function cambiarContrasena(ev) {
+  ev.preventDefault();
+  const err = $("error-contrasena");
+  const nueva = $("p-nueva").value;
+  if (nueva !== $("p-repetir").value) { err.textContent = "Las dos contraseñas nuevas no coinciden."; err.hidden = false; return; }
+  try {
+    await api("POST", "/api/v1/admin/usuario", { usuario: usuarioActual, contrasena: nueva, actual: $("p-actual").value });
+    // Cambiarla cierra todas las sesiones: se vuelve a entrar con la nueva, recordando igual que antes.
+    if (token()) await iniciarSesion(usuarioActual, nueva, !!localStorage.getItem(TOKEN));
+    $("dialogo-contrasena").close();
+    avisar("Contraseña cambiada. Las sesiones de otros equipos se cerraron.", true);
+    cargar();
+  } catch (e) { err.textContent = e.message; err.hidden = false; }
+}
+
+async function crearUsuario(ev) {
+  ev.preventDefault();
+  const err = $("error-crear");
+  const usuario = $("c-usuario").value.trim();
+  const contrasena = $("c-contrasena").value;
+  if (contrasena !== $("c-repetir").value) { err.textContent = "Las dos contraseñas no coinciden."; err.hidden = false; return; }
+  try {
+    await pedir("POST", "/api/v1/admin/usuario", { usuario, contrasena }, true);
+    await iniciarSesion(usuario, contrasena, $("c-recordar").checked);
+    $("form-crear").reset();
+    entrar();
+    avisar(`Listo: desde ahora entrás como ${usuario}.`, true);
+  } catch (e) { err.textContent = e.message; err.hidden = false; }
+}
+
+async function entrarConContrasena(ev) {
+  ev.preventDefault();
+  const err = $("error-entrar");
+  try {
+    await iniciarSesion($("usuario").value.trim(), $("contrasena").value, $("recordar").checked);
+    $("contrasena").value = "";
+    err.hidden = true;
+    entrar();
+  } catch (e) {
+    err.textContent = e.estado === 401 ? "Usuario o contraseña incorrectos." : e.message;
+    err.hidden = false;
+  }
+}
+
 // ---------- Inicio ----------
 
 function entrar() {
@@ -255,14 +351,29 @@ function entrar() {
   temporizador = setInterval(() => { if (!document.hidden) cargar(); }, 15000);
 }
 
-document.addEventListener("DOMContentLoaded", () => {
+/** Con el QR: si todavía no hay usuario, crearlo; si ya hay, entra directo. Sin QR: la sesión guardada o la pantalla de entrada. */
+async function arrancar() {
   tomarClaveDelEnlace();
-  $("form-entrar").addEventListener("submit", (ev) => {
-    ev.preventDefault();
-    sessionStorage.setItem(CLAVE, $("clave").value.trim());
-    $("clave").value = "";
-    entrar();
+  if (sessionStorage.getItem(LLAVE)) {
+    let hay = true;
+    try { hay = (await pedir("GET", "/api/v1/sesion")).hayUsuario; } catch { /* se intenta igual */ }
+    if (!hay) { mostrar("crear"); $("c-usuario").focus(); return; }
+    return entrar();
+  }
+  if (token()) return entrar();
+  pantallaEntrar();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $("form-entrar").addEventListener("submit", entrarConContrasena);
+  $("form-crear").addEventListener("submit", crearUsuario);
+  $("form-contrasena").addEventListener("submit", cambiarContrasena);
+  $("cambiar-contrasena").addEventListener("click", () => {
+    $("form-contrasena").reset(); $("p-usuario").value = usuarioActual || ""; $("error-contrasena").hidden = true;
+    $("dialogo-contrasena").showModal();
   });
+  $("cancelar-contrasena").addEventListener("click", () => $("dialogo-contrasena").close());
+  $("cerrar-sesion").addEventListener("click", () => salir());
   $("salir").addEventListener("click", () => salir());
   $("actualizar").addEventListener("click", cargar);
   $("nuevo").addEventListener("click", () => abrirEquipo(null));
@@ -277,6 +388,6 @@ document.addEventListener("DOMContentLoaded", () => {
   $("clave-celulares").addEventListener("click", cambiarClaveCelulares);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("panel").hidden) cargar(); });
   // Un enlace con la clave sobre una pestaña ya abierta sólo cambia el fragmento: no recarga la página.
-  window.addEventListener("hashchange", () => { tomarClaveDelEnlace(); if (sessionStorage.getItem(CLAVE)) entrar(); });
-  if (sessionStorage.getItem(CLAVE)) entrar(); else mostrar("entrar");
+  window.addEventListener("hashchange", arrancar);
+  arrancar();
 });

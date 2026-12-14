@@ -46,9 +46,13 @@ La clave del Monitor de cada PC queda en la Central y nunca viaja al celular.
 
 ### Panel de administración
 
-En la Central: **Administrar desde otro equipo** muestra un QR con `http://<ip>:47812/#clave=…`. La clave de administración va en el fragmento (`#`), que el navegador no manda al servidor; el panel la guarda sólo en esa pestaña y la borra de la barra. También se puede abrir `http://<ip>:47812/` y pegarla.
+Desde cualquier navegador de la casa (`http://<ip de casa>:47812`) o con Tailscale (`http://<ip 100.x>:47812`) se entra con **usuario y contraseña**. La primera vez se crean con el QR de **Administrar desde otro equipo** en la Central (prueba de que se tiene el celular en la mano): trae `http://<ip>:47812/#clave=…`; la clave va en el fragmento (`#`), que el navegador no manda al servidor, y el panel la borra de la barra.
 
-Con la clave de administración (los celulares vinculados reciben 403 en estas rutas):
+- La contraseña se guarda como PBKDF2-HMAC-SHA256 con sal; la sesión es un token al azar del que se guarda sólo el SHA-256 (12 h, o 30 días con *Recordar en este equipo*).
+- Los inicios de sesión fallidos cuentan para el bloqueo de 10 por minuto.
+- Cambiarla desde el panel pide la actual y cierra todas las sesiones.
+
+Con una sesión del panel o la clave del QR (los celulares vinculados reciben 403 en estas rutas):
 
 | Método | Ruta | Qué hace |
 |---|---|---|
@@ -59,6 +63,9 @@ Con la clave de administración (los celulares vinculados reciben 403 en estas r
 | DELETE | `/api/v1/admin/equipos/{id}` | Baja |
 | GET | `/api/v1/admin/vinculo` · `/vinculo.png` | Enlace para vincular celulares y su QR |
 | POST | `/api/v1/admin/vinculo/clave` | Clave nueva para los celulares |
+| GET · POST | `/api/v1/admin/usuario` | Usuario del panel; crearlo o cambiarlo (desde una sesión pide `actual`) |
+| DELETE | `/api/v1/admin/sesion` | Cerrar la sesión |
+| GET · POST | `/api/v1/sesion` (sin credencial) | Si hay usuario; entrar con `{usuario, contrasena, recordar}` |
 
 Las páginas del panel (`/`, `/panel.css`, `/panel.js`) se entregan sin clave porque no traen datos, con una política de contenido estricta (sin código en línea).
 

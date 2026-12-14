@@ -42,6 +42,10 @@ input, textarea {
   border: 1px solid var(--borde); border-radius: 12px; padding: .7rem .8rem;
 }
 textarea { resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: .9rem; }
+label.tilde { display: flex; align-items: center; gap: .6rem; font-weight: 500; margin-top: 1rem; cursor: pointer; }
+label.tilde input { width: 1.2rem; height: 1.2rem; accent-color: var(--primario); }
+small { display: block; margin-top: .3rem; }
+.entrar .aviso { margin-top: 1rem; }
 .error { color: var(--error); background: var(--error-fondo); border-radius: 12px; padding: .6rem .8rem; }
 
 .tarjeta { background: var(--superficie); border-radius: var(--radio); padding: 1.25rem; }

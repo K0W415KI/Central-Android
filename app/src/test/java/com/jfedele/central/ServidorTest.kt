@@ -20,13 +20,19 @@ class ServidorTest {
 
     @Before fun iniciar() {
         s = Servidor(
-            0, { mapOf(Rol.ADMIN to admin, Rol.CELULAR to clave) },
+            0, Servidor.porClaves { mapOf(Rol.ADMIN to admin, Rol.CELULAR to clave) },
             { p ->
                 if (p.ruta == "/hola") Respuesta(200, JSONObject().put("metodo", p.metodo).put("rol", p.rol.name).put("cuerpo", p.cuerpo))
                 else Respuesta.error(404, "no_existe")
             },
             alAcceder = { accesos += it },
-            publico = { ruta -> if (ruta == "/") Respuesta(200, "<h1>panel</h1>".toByteArray(), "text/html") else null },
+            publico = { p ->
+                when {
+                    p.metodo == "GET" && p.ruta == "/" -> Respuesta(200, "<h1>panel</h1>".toByteArray(), "text/html")
+                    p.ruta == "/entrar" -> if (p.cuerpo == "bien") Respuesta(200, JSONObject()) else Respuesta.error(401, "credenciales")
+                    else -> null
+                }
+            },
         )
         s.iniciar()
     }
@@ -77,6 +83,12 @@ class ServidorTest {
         assertEquals(401, pedir("/hola", key = null).first)
         assertEquals(401, pedir("/hola", key = "otra").first)
         assertTrue(accesos.isEmpty())
+    }
+
+    @Test fun loginFallidoCuentaParaElBloqueo() {
+        repeat(10) { assertEquals(401, pedir("/entrar", key = null, metodo = "POST", cuerpo = "mal").first) }
+        assertEquals(429, pedir("/entrar", key = null, metodo = "POST", cuerpo = "bien").first)
+        assertEquals(200, pedir("/", key = null).first)   // las páginas siguen cargando
     }
 
     @Test fun rutaDesconocida404() = assertEquals(404, pedir("/nada").first)

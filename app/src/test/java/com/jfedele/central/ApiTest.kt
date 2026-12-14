@@ -28,6 +28,11 @@ class ApiTest {
         override fun enlaceCelulares() = "wolcentral://vincular?v=1&k=$clave"
         override fun cambiarClaveCelulares(): String { clave = "c2"; return enlaceCelulares() }
         override fun qrPng(texto: String) = byteArrayOf(1, 2, 3)
+        override val cuenta = Cuenta(object : GuardaCuenta {
+            override var usuario: String? = null
+            override var contrasena: String? = null
+            override var sesiones: String? = null
+        }, iteraciones = 1_000)
     }
 
     private val datos = Memoria(listOf(conMonitor, sinMonitor, sinIp))
@@ -156,5 +161,42 @@ class ApiTest {
         assertTrue(pedir(a, "/api/v1/admin/vinculo", rol = Rol.ADMIN).cuerpo.getString("enlace").endsWith("k=c1"))
         assertEquals("image/png", pedir(a, "/api/v1/admin/vinculo.png", rol = Rol.ADMIN).tipo)
         assertTrue(pedir(a, "/api/v1/admin/vinculo/clave", "POST", Rol.ADMIN).cuerpo.getString("enlace").endsWith("k=c2"))
+    }
+
+    // ---- Usuario y contraseña del panel ----
+
+    private fun publico(a: Api, metodo: String, cuerpo: String = "") =
+        a.publico(Peticion(metodo, "/api/v1/sesion", InetAddress.getLoopbackAddress(), cuerpo = cuerpo))!!
+
+    @Test fun crearUsuarioConElQrYEntrar() {
+        val a = api()
+        assertFalse(publico(a, "GET").cuerpo.getBoolean("hayUsuario"))
+        assertEquals(409, publico(a, "POST", """{"usuario":"jonatan","contrasena":"una-clave-larga"}""").codigo)
+        // Con la clave del QR (rol ADMIN) se crea sin contraseña actual.
+        assertEquals(200, pedir(a, "/api/v1/admin/usuario", "POST", Rol.ADMIN, """{"usuario":"jonatan","contrasena":"una-clave-larga"}""").codigo)
+        assertTrue(publico(a, "GET").cuerpo.getBoolean("hayUsuario"))
+        assertEquals(401, publico(a, "POST", """{"usuario":"jonatan","contrasena":"otra"}""").codigo)
+        val r = publico(a, "POST", """{"usuario":"jonatan","contrasena":"una-clave-larga","recordar":true}""")
+        assertEquals(200, r.codigo)
+        assertTrue(datos.cuenta.valida(r.cuerpo.getString("token")))
+    }
+
+    @Test fun desdeUnaSesionHaceFaltaLaContrasenaActual() {
+        val a = api()
+        datos.cuenta.crear("jonatan", "una-clave-larga")
+        val token = datos.cuenta.entrar("jonatan", "una-clave-larga", false)!!.token
+        fun cambiar(cuerpo: String) = runBlocking {
+            a.atender(Peticion("POST", "/api/v1/admin/usuario", InetAddress.getLoopbackAddress(), Rol.PANEL, cuerpo, token))
+        }
+        assertEquals(403, cambiar("""{"usuario":"jonatan","contrasena":"nueva-clave-larga","actual":"mal"}""").codigo)
+        assertEquals(200, cambiar("""{"usuario":"jonatan","contrasena":"nueva-clave-larga","actual":"una-clave-larga"}""").codigo)
+        assertFalse(datos.cuenta.valida(token))   // cambiar la contraseña cierra las sesiones
+    }
+
+    @Test fun lasSesionesAdministranPeroLosCelularesNo() {
+        val a = api()
+        assertEquals(200, pedir(a, "/api/v1/admin/equipos", rol = Rol.PANEL).codigo)
+        assertEquals(403, pedir(a, "/api/v1/admin/usuario", rol = Rol.CELULAR).codigo)
+        assertEquals(403, pedir(a, "/api/v1/admin/usuario", "POST", Rol.CELULAR, """{"usuario":"x","contrasena":"una-clave-larga"}""").codigo)
     }
 }

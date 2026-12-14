@@ -23,6 +23,8 @@ interface Datos {
     /** Genera una clave nueva para los celulares y devuelve el enlace nuevo. */
     fun cambiarClaveCelulares(): String
     fun qrPng(texto: String): ByteArray
+    /** Usuario y contraseña del panel. */
+    val cuenta: Cuenta
 }
 
 /**
@@ -39,6 +41,12 @@ interface Datos {
  *  - `DELETE /api/v1/admin/equipos/{id}`     baja.
  *  - `GET    /api/v1/admin/vinculo`          enlace para vincular celulares (`/api/v1/admin/vinculo.png`: su QR).
  *  - `POST   /api/v1/admin/vinculo/clave`    clave nueva para los celulares (los vinculados dejan de entrar).
+ *  - `GET    /api/v1/admin/usuario`          usuario del panel.
+ *  - `POST   /api/v1/admin/usuario`          crea o cambia usuario y contraseña (desde una sesión pide `actual`).
+ *  - `DELETE /api/v1/admin/sesion`           cierra la sesión del panel con la que se hizo el pedido.
+ * Sin credencial (ver [publico]):
+ *  - `GET    /api/v1/sesion`                 si ya hay usuario creado.
+ *  - `POST   /api/v1/sesion`                 `{usuario, contrasena, recordar}` → `{token, vence}`.
  */
 class Api(
     private val datos: Datos,
@@ -49,7 +57,7 @@ class Api(
         val seg = p.ruta.trim('/').split('/')
         if (seg.size < 3 || seg[0] != "api" || seg[1] != "v1") return Respuesta.error(404, "no_existe")
         if (seg[2] == "admin") {
-            if (p.rol != Rol.ADMIN) return Respuesta.error(403, "solo_administracion")
+            if (!p.rol.administra) return Respuesta.error(403, "solo_administracion")
             return admin(p, seg.drop(3))
         }
         return when {
@@ -100,7 +108,49 @@ class Api(
         seg == listOf("vinculo", "clave") ->
             if (p.metodo != "POST") Respuesta.error(405, "metodo")
             else Respuesta(200, JSONObject().put("enlace", datos.cambiarClaveCelulares()))
+        seg == listOf("usuario") -> when (p.metodo) {
+            "GET" -> Respuesta(200, JSONObject().put("usuario", datos.cuenta.usuario ?: JSONObject.NULL).put("rol", p.rol.name))
+            "POST" -> cambiarUsuario(p)
+            else -> Respuesta.error(405, "metodo")
+        }
+        seg == listOf("sesion") ->
+            if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
+            else {
+                if (p.rol == Rol.PANEL) p.credencial?.let { datos.cuenta.salir(it) }
+                Respuesta(200, JSONObject().put("cerrada", true))
+            }
         else -> Respuesta.error(404, "no_existe")
+    }
+
+    /**
+     * Lo que se atiende sin credencial: saber si ya hay usuario y entrar. Un 401 cuenta como intento fallido para el
+     * bloqueo del servidor. Null si la ruta no es de estas.
+     */
+    fun publico(p: Peticion): Respuesta? {
+        if (p.ruta.trimEnd('/') != "/api/v1/sesion") return null
+        val c = datos.cuenta
+        return when (p.metodo) {
+            "GET" -> Respuesta(200, JSONObject().put("hayUsuario", c.hayUsuario))
+            "POST" -> {
+                if (!c.hayUsuario) return Respuesta.error(409, "sin_usuario")
+                val o = p.json() ?: return invalido("el cuerpo no es JSON")
+                val s = c.entrar(o.optString("usuario"), o.optString("contrasena"), o.optBoolean("recordar"))
+                    ?: return Respuesta(401, JSONObject().put("error", "credenciales").put("detalle", "usuario o contraseña incorrectos"))
+                Respuesta(200, JSONObject().put("token", s.token).put("vence", s.vence).put("usuario", c.usuario))
+            }
+            else -> Respuesta.error(405, "metodo")
+        }
+    }
+
+    private fun cambiarUsuario(p: Peticion): Respuesta {
+        val o = p.json() ?: return invalido("el cuerpo no es JSON")
+        val c = datos.cuenta
+        // Desde una sesión del panel hace falta la contraseña actual; con el QR de la Central (celular en la mano), no.
+        if (p.rol == Rol.PANEL && c.hayUsuario && !c.contrasenaCorrecta(o.optString("actual"))) {
+            return Respuesta(403, JSONObject().put("error", "contrasena_actual").put("detalle", "la contraseña actual no es correcta"))
+        }
+        c.crear(o.optString("usuario"), o.optString("contrasena")).getOrElse { return invalido(it.message ?: "") }
+        return Respuesta(200, JSONObject().put("usuario", c.usuario))
     }
 
     private fun alta(o: JSONObject?): Respuesta {

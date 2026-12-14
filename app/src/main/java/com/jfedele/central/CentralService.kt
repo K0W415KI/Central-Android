@@ -80,12 +80,15 @@ class CentralService : Service() {
             override fun enlaceCelulares() = Vinculo.enlace(Build.MODEL ?: "Central", Red.direcciones(), almacen.puerto, almacen.clave)
             override fun cambiarClaveCelulares(): String { almacen.cambiarClave(); return enlaceCelulares() }
             override fun qrPng(texto: String) = Vinculo.qrPng(texto)
+            override val cuenta = Cuenta(almacen)
         }
         val api = Api(datos, acciones, version)
+        val porClave = Servidor.porClaves { mapOf(Rol.ADMIN to almacen.claveAdmin, Rol.CELULAR to almacen.clave) }
         val s = Servidor(
             almacen.puerto,
-            { mapOf(Rol.ADMIN to almacen.claveAdmin, Rol.CELULAR to almacen.clave) },
-            api::atender, ::anotarAcceso, ::archivoPanel,
+            { credencial -> porClave(credencial) ?: Rol.PANEL.takeIf { datos.cuenta.valida(credencial) } },
+            api::atender, ::anotarAcceso,
+            { p -> (if (p.metodo == "GET") archivoPanel(p.ruta) else null) ?: api.publico(p) },
         )
         try {
             s.iniciar()
@@ -104,12 +107,12 @@ class CentralService : Service() {
         synchronized(accesos) {
             accesos.addFirst(
                 JSONObject().put("hora", System.currentTimeMillis()).put("ip", ip).put("tailscale", Red.esTailscale(ip))
-                    .put("metodo", p.metodo).put("ruta", p.ruta).put("panel", p.rol == Rol.ADMIN)
+                    .put("metodo", p.metodo).put("ruta", p.ruta).put("panel", p.rol.administra)
             )
             while (accesos.size > 30) accesos.removeLast()
         }
         // El panel consulta seguido: no cuenta como «pedido» en el aviso fijo.
-        if (p.rol == Rol.ADMIN) return
+        if (p.rol.administra) return
         val texto = "Último pedido: $hora, $via"
         estado.value = estado.value.copy(ultimo = texto)
         getSystemService(NotificationManager::class.java).notify(NOTIF, notificacion(texto))
