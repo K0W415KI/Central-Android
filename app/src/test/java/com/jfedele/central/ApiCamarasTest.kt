@@ -1,0 +1,84 @@
+package com.jfedele.central
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.net.InetAddress
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ApiCamarasTest {
+    private class Memoria : GuardaCamaras { override var camaras: List<CamaraCentral> = emptyList() }
+
+    private val guarda = Memoria()
+    private val reenviados = mutableListOf<Triple<String, String, String>>()
+    private val api = ApiCamaras(guarda, { 47813 }) { c, servicio, sobre ->
+        reenviados += Triple(c.id, servicio, sobre)
+        RespuestaOnvif(200, "<ok/>")
+    }
+
+    private fun pedir(ruta: String, metodo: String = "GET", rol: Rol = Rol.CELULAR, cuerpo: String = "") = runBlocking {
+        val seg = ruta.trim('/').split('/')
+        api.atender(Peticion(metodo, ruta, InetAddress.getLoopbackAddress(), rol, cuerpo), seg)
+    }
+
+    private val alta = """{"id":"cam-1","nombre":"Frente","host":"192.168.0.80"}"""
+
+    @Test
+    fun `alta solo con administracion y solo IP de casa`() {
+        assertEquals(403, pedir("/api/v1/admin/camaras", "POST", Rol.CELULAR, alta)!!.codigo)
+        assertEquals(201, pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, alta)!!.codigo)
+        assertEquals(200, pedir("/api/v1/admin/camaras", "POST", Rol.PANEL, alta)!!.codigo) // mismo id: cambio
+        val afuera = """{"id":"x","nombre":"X","host":"8.8.8.8"}"""
+        assertEquals(400, pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, afuera)!!.codigo)
+        assertEquals(1, guarda.camaras.size)
+        assertEquals(554, guarda.camaras[0].puertoRtsp)
+    }
+
+    @Test
+    fun `el celular ve la lista sin direcciones y el puerto de la pasarela`() {
+        pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, alta)
+        val r = pedir("/api/v1/camaras")!!
+        val o = r.cuerpo
+        assertEquals(47813, o.getInt("pasarela"))
+        val c = o.getJSONArray("camaras").getJSONObject(0)
+        assertEquals("cam-1", c.getString("id"))
+        assertFalse(c.has("host"))
+    }
+
+    @Test
+    fun `reenvia ONVIF solo a servicios conocidos de camaras dadas de alta`() {
+        pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, alta)
+        val r = pedir("/api/v1/camaras/cam-1/onvif/ptz_service", "POST", cuerpo = "<s:Envelope/>")!!
+        assertEquals(200, r.codigo)
+        assertEquals("<ok/>", String(r.datos))
+        assertEquals(listOf(Triple("cam-1", "ptz_service", "<s:Envelope/>")), reenviados)
+        assertEquals(404, pedir("/api/v1/camaras/cam-1/onvif/../../etc", "POST")!!.codigo)
+        assertEquals(404, pedir("/api/v1/camaras/otra/onvif/ptz_service", "POST")!!.codigo)
+    }
+
+    @Test
+    fun `baja y rutas ajenas`() {
+        pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, alta)
+        assertEquals(200, pedir("/api/v1/admin/camaras/cam-1", "DELETE", Rol.ADMIN)!!.codigo)
+        assertTrue(guarda.camaras.isEmpty())
+        assertEquals(null, pedir("/api/v1/equipos"))
+        assertEquals(null, pedir("/api/v1/admin/equipos", rol = Rol.ADMIN))
+    }
+
+    @Test
+    fun `validacion de IP de casa`() {
+        assertTrue(CamaraCentral.ipDeCasa("192.168.0.80"))
+        assertTrue(CamaraCentral.ipDeCasa("10.1.2.3"))
+        assertTrue(CamaraCentral.ipDeCasa("172.20.0.1"))
+        assertFalse(CamaraCentral.ipDeCasa("172.32.0.1"))
+        assertFalse(CamaraCentral.ipDeCasa("100.64.0.1"))
+        assertFalse(CamaraCentral.ipDeCasa("camara.local"))
+        assertFalse(CamaraCentral.ipDeCasa("192.168.0.300"))
+        assertEquals(JSONObject().put("a", 1).toString(), """{"a":1}""")
+    }
+}

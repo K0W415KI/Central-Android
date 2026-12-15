@@ -34,6 +34,7 @@ data class EstadoCentral(val activa: Boolean = false, val ultimo: String? = null
  */
 class CentralService : Service() {
     private var servidor: Servidor? = null
+    private var pasarela: Pasarela? = null
     private var cpu: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
 
@@ -93,7 +94,8 @@ class CentralService : Service() {
             override fun instalarActualizacion() = Actualizador.actualizar(ctx)
             override fun actualizarSola(si: Boolean) { almacen.actualizarSola = si }
         }
-        val api = Api(datos, acciones, version)
+        val almacenCamaras = AlmacenCamaras(this)
+        val api = Api(datos, acciones, version, ApiCamaras(almacenCamaras, { almacen.puerto + 1 }))
         val porClave = Servidor.porClaves { mapOf(Rol.ADMIN to almacen.claveAdmin, Rol.CELULAR to almacen.clave) }
         val s = Servidor(
             almacen.puerto,
@@ -101,6 +103,11 @@ class CentralService : Service() {
             api::atender, ::anotarAcceso,
             { p -> (if (p.metodo == "GET") archivoPanel(p.ruta) else null) ?: api.publico(p) },
         )
+        // Pasarela de video de las cámaras (puerto de la API + 1). Si no abre, la Central sigue sin video de cámaras.
+        val p = Pasarela(almacen.puerto + 1, porClave, { almacenCamaras.camaras }, { ip, rol, c ->
+            anotarAcceso(Peticion("VIDEO", "/camaras/${c.id}", ip, rol))
+        })
+        runCatching { p.iniciar(); pasarela = p }
         try {
             s.iniciar()
             servidor = s
@@ -206,6 +213,8 @@ class CentralService : Service() {
     override fun onDestroy() {
         servidor?.detener()
         servidor = null
+        pasarela?.detener()
+        pasarela = null
         runCatching { cpu?.release() }
         runCatching { wifi?.release() }
         estado.value = estado.value.copy(activa = false)
