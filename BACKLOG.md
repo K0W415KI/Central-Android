@@ -3,7 +3,8 @@
 Hecho hasta la 1.3.0 (2026-12-14): servidor con clave y bloqueo por intentos, encender y consultar al Monitor por Tailscale, panel web con usuario y contraseña, servicio permanente con vigía y arranque sin PIN, actualización desatendida desde GitHub Releases, vínculo automático sin QR (NSD + `/api/v1/vincular`), cámaras con credenciales y pasarela de video (esto último, de la sesión de Cámaras).
 
 ## Para probar
-- ⬜ **Encender una PC apagada desde afuera** (celular con datos móviles + Tailscale). Es lo único del camino principal que no se probó con la PC apagada.
+- ✅ **Encender una PC apagada desde afuera** (2026-12-15). En la PC hizo falta: «Activar en Magic Packet», autorizar la placa a despertar y desactivar el Inicio rápido. Después de encender, Autologon + bloqueo automático dejan corriendo el Monitor y Claude; Tailscale en la PC (modo sin supervisión) da acceso por Escritorio remoto.
+- ⬜ **El primer encendido por WOL quedó colgado en la pantalla del BIOS** (placa Gigabyte Z87X-OC Force, BIOS F3 de 2013). Si se repite: anotar el código del visor de diagnóstico de la placa. Soluciones: actualizar el BIOS (riesgoso, lo hace el usuario) o un enchufe inteligente para cortar y devolver la corriente (con «AC BACK: Always On»).
 - ⬜ **Actualización diaria sola:** con la próxima versión, dejar que la encuentre el trabajo diario (celular quieto, pantalla apagada) sin pedirla desde el panel, y confirmar en el panel «Actualizada sola».
 - ⬜ **Falla suelta del 2026-12-14 20:37:** en una prueba de 30 consultas con la pantalla apagada, una tardó más de 20 s (las demás, menos de 2 s). No coincidió con una reinstalación y no hubo registros para ver la causa. Si se repite: revisar el registro del A05 (Wi-Fi en ahorro, doze).
 
@@ -16,7 +17,7 @@ Hecho hasta la 1.3.0 (2026-12-14): servidor con clave y bloqueo por intentos, en
 ## Seguridad
 - ⬜ **Clave de administración del QR:** ahora que hay usuario y contraseña, sólo hace falta para crear el usuario o recuperarlo. Rotarla desde la Central (*Administrar desde otro equipo › Cambiar clave*) y pensar en apagarla mientras haya usuario.
 - ⬜ **Clave de celulares del QR:** cuando todos los celulares usen clave propia (vínculo automático), cambiarla o desactivarla.
-- ⬜ **Tailnet:** revisar en login.tailscale.com/admin qué equipos hay. Hoy cualquier equipo del tailnet puede vincularse solo (se puede revocar desde el panel).
+- ✅ **Tailnet** (2026-12-15): sólo equipos del usuario: la PC (`desktop-65278u8`), el A05 (`a05-de-jonatan-natanael`) y el Edge (`moto-edge-60-joni`). Cualquier equipo nuevo del tailnet puede vincularse solo; se revoca desde el panel.
 - ⬜ **MagicDNS:** confirmar si está activo y con qué nombre figura el A05. Hoy las apps llegan por el anuncio NSD y por la IP de Tailscale.
 
 ## Ideas (no empezadas)
