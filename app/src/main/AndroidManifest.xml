@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Búsqueda de cámaras (WS-Discovery): recibir respuestas al Probe multicast. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Queda enchufado en casa: CPU y Wi-Fi despiertos para atender pedidos a cualquier hora. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -62,6 +64,11 @@
         <receiver
             android:name=".ResultadoInstalacion"
             android:exported="false" />
+
+        <service
+            android:name=".BusquedaDiaria"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
             android:name=".Vigia"
