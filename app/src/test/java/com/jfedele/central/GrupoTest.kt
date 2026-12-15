@@ -11,7 +11,7 @@ import org.junit.runner.RunWith
 class GrupoTest {
     private val guarda = object : GuardaDispositivos { override var dispositivos: String? = null }
     private var ahora = 1_000_000L
-    private val grupo = Dispositivos(guarda) { ahora }
+    private val grupo = Dispositivos(guarda, { ahora })
 
     @Test fun unaVersionViejaSinAdministradorNombraAlMasAntiguo() {
         guarda.dispositivos = JSONArray(listOf(

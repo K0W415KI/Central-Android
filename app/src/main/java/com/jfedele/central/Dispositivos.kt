@@ -55,7 +55,12 @@ interface GuardaDispositivos {
  * Siempre hay al menos un administrador mientras haya miembros: el primero que se vincula lo es, y no se puede quitar
  * ni sacar del grupo al último. Si una versión vieja dejó miembros sin ninguno, el más antiguo pasa a serlo.
  */
-class Dispositivos(private val g: GuardaDispositivos, private val reloj: () -> Long = System::currentTimeMillis) {
+class Dispositivos(
+    private val g: GuardaDispositivos,
+    private val reloj: () -> Long = System::currentTimeMillis,
+    /** Dónde anotar llegadas, salidas y miembros nuevos (null en las pruebas que no las miran). */
+    private val novedades: Novedades? = null,
+) {
 
     @Synchronized
     fun lista(): List<Dispositivo> {
@@ -82,6 +87,7 @@ class Dispositivos(private val g: GuardaDispositivos, private val reloj: () -> L
             modelo = modelo, admin = l.none { it.admin },
         )
         guardar(l + d)
+        novedades?.anotar("miembro_nuevo", "$modelo se unió a la casa", if (d.admin) "Es el primero: administra la casa." else "Ya puede usar Umbral.", miembro = d.id)
         return d to clave
     }
 
@@ -110,6 +116,16 @@ class Dispositivos(private val g: GuardaDispositivos, private val reloj: () -> L
         if (nuevoLugar == d.lugar && ahora - d.ultimo <= 60_000) return d
         val nuevo = d.copy(lugar = nuevoLugar, ultimo = ahora)
         guardar(l.map { if (it.id == id) nuevo else it })
+        // Llegó o se fue: sólo si antes se sabía dónde estaba (el primer dato no es una llegada).
+        if (d.lugar != null && nuevoLugar != d.lugar) {
+            val llego = nuevoLugar == Dispositivo.CASA
+            novedades?.anotar(
+                if (llego) "llego" else "salio",
+                if (llego) "${d.nombre} llegó a casa" else "${d.nombre} salió de casa",
+                if (llego) "Su celular se conectó al Wi-Fi de casa." else "Su celular ya no está en el Wi-Fi de casa.",
+                miembro = d.id, clave = "lugar:${d.id}", silencioMs = 10 * 60_000,
+            )
+        }
         return nuevo
     }
 

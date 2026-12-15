@@ -39,7 +39,8 @@ class ApiTest {
         override suspend fun buscarActualizacion() = actualizacion()
         override fun instalarActualizacion() { instalando++ }
         override fun actualizarSola(si: Boolean) { sola = si }
-        override val dispositivos = Dispositivos(object : GuardaDispositivos { override var dispositivos: String? = null })
+        override val novedades = Novedades(object : GuardaNovedades { override var novedades: String? = null })
+        override val dispositivos = Dispositivos(object : GuardaDispositivos { override var dispositivos: String? = null }, novedades = novedades)
         override fun datosCentral() = JSONObject().put("nombre", "SM-A055M").put("hosts", org.json.JSONArray(listOf("100.64.0.10"))).put("puerto", 47812).put("pasarela", 47813)
     }
 

@@ -36,6 +36,8 @@ interface Datos {
     val dispositivos: Dispositivos
     /** Cómo llegar a la Central: `{nombre, hosts, puerto, pasarela}` (para el vínculo automático). */
     fun datosCentral(): JSONObject
+    /** Lo que pasó en la casa, para los avisos de los celulares. */
+    val novedades: Novedades
 }
 
 /**
@@ -67,6 +69,7 @@ interface Datos {
  *  - `PUT    /api/v1/grupo/{id}`             `{nombre?, admin?}` (sólo administradores).
  *  - `DELETE /api/v1/grupo/{id}`             lo saca de la casa (sólo administradores).
  * Los miembros administradores pueden todo lo de `/api/v1/admin`. La app informa dónde está con `X-Central-Lugar`.
+ *  - `GET    /api/v1/novedades[/{id}]`       avisos (PC encendida, incidente crítico, Central desenchufada, llegadas…).
  * Sin credencial (ver [publico]):
  *  - `GET    /api/v1/sesion`                 si ya hay usuario creado.
  *  - `POST   /api/v1/sesion`                 `{usuario, contrasena, recordar}` → `{token, vence}`.
@@ -89,6 +92,7 @@ class Api(
             return admin(p, seg.drop(3))
         }
         if (seg[2] == "grupo") return grupo(p, seg.drop(3))
+        if (seg[2] == "novedades") return novedades(p, seg.drop(3))
         return when {
             seg.size == 3 && seg[2] == "central" -> soloGet(p) {
                 Respuesta(200, JSONObject().put("nombre", "Central").put("version", version).put("equipos", datos.equipos.size))
@@ -166,6 +170,22 @@ class Api(
             }
             else -> Respuesta.error(404, "no_existe")
         }
+    }
+
+    /**
+     * Novedades para los avisos: `GET /api/v1/novedades` (las últimas 20) o `GET /api/v1/novedades/{id}` (las
+     * posteriores a esa). Sólo miembros y administración; las marcadas `soloAdmin`, sólo administradores.
+     */
+    private fun novedades(p: Peticion, seg: List<String>): Respuesta {
+        if (p.miembro == null && !p.administra) return Respuesta.error(403, "solo_miembros")
+        if (p.metodo != "GET") return Respuesta.error(405, "metodo")
+        val n = datos.novedades
+        val lista = when {
+            seg.isEmpty() -> n.desde(0, p.administra).takeLast(20)
+            seg.size == 1 -> n.desde(seg[0].toLongOrNull() ?: return invalido("id inválido"), p.administra)
+            else -> return Respuesta.error(404, "no_existe")
+        }
+        return Respuesta(200, JSONObject().put("ultimo", n.ultimo()).put("novedades", JSONArray(lista.map { it.json() })))
     }
 
     private fun resultado(r: Result<Dispositivo>): Respuesta = r.fold(

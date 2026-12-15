@@ -15,6 +15,15 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import android.content.IntentFilter
@@ -94,7 +103,8 @@ class CentralService : Service() {
             override suspend fun buscarActualizacion(): JSONObject { Actualizador.buscar(ctx); return actualizacion() }
             override fun instalarActualizacion() = Actualizador.actualizar(ctx)
             override fun actualizarSola(si: Boolean) { almacen.actualizarSola = si }
-            override val dispositivos = Dispositivos(almacen)
+            override val novedades = Novedades(almacen)
+            override val dispositivos = Dispositivos(almacen, novedades = novedades)
             override fun datosCentral(): JSONObject = JSONObject()
                 .put("nombre", Build.MODEL ?: "Central")
                 .put("hosts", JSONArray(Red.direcciones()))
@@ -122,6 +132,7 @@ class CentralService : Service() {
             servidor = s
             estado.value = EstadoCentral(activa = true)
             anuncio = Anuncio(this, almacen.puerto).also { it.iniciar() }
+            vigilar(datos, acciones)
         } catch (e: Exception) {
             estado.value = EstadoCentral(activa = false, error = "No se pudo abrir el puerto ${almacen.puerto}: ${e.message}")
             stopSelf()
@@ -144,6 +155,51 @@ class CentralService : Service() {
         val texto = "Último pedido: $hora, $via"
         estado.value = estado.value.copy(ultimo = texto)
         getSystemService(NotificationManager::class.java).notify(NOTIF, notificacion(texto))
+    }
+
+    private val vigilancia = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Una vez por minuto mira las PC (Monitor o puerto) y la batería de la Central, y anota en las novedades lo que
+     * cambió. Sólo junta: el Monitor sigue decidiendo qué es un incidente.
+     */
+    private fun vigilar(datos: Datos, acciones: Acciones) {
+        val vigilante = Vigilante(datos.novedades)
+        vigilancia.launch {
+            while (isActive) {
+                runCatching {
+                    val estados = datos.equipos.map { e ->
+                        async {
+                            val m = e.monitor?.let { acciones.monitor(it) }
+                            when {
+                                m is ResultadoMonitor.Ok -> EstadoEquipo(e.id, e.nombre, true, incidentes(m.json))
+                                m is ResultadoMonitor.Clave -> EstadoEquipo(e.id, e.nombre, true)
+                                e.ip.isNotBlank() -> EstadoEquipo(e.id, e.nombre, acciones.responde(e))
+                                e.monitor != null -> EstadoEquipo(e.id, e.nombre, false)
+                                else -> EstadoEquipo(e.id, e.nombre, null)
+                            }
+                        }
+                    }.awaitAll()
+                    vigilante.equipos(estados)
+                    vigilante.bateria(bateria())
+                }
+                delay(60_000)
+            }
+        }
+    }
+
+    private fun incidentes(estado: JSONObject): List<Incidente> {
+        val a = estado.optJSONArray("incidentes") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+            .map { Incidente(it.optString("id"), it.optString("titulo"), it.optString("nivel")) }
+    }
+
+    private fun bateria(): EstadoBateria {
+        val b = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val nivel = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)?.takeIf { it >= 0 }
+        val escala = (b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100).coerceAtLeast(1)
+        val temp = b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }
+        return EstadoBateria(nivel?.let { it * 100 / escala }, (b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0, temp?.div(10.0))
     }
 
     /** Lo que muestra el panel web sobre la Central misma. */
@@ -221,6 +277,7 @@ class CentralService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        vigilancia.cancel()
         servidor?.detener()
         servidor = null
         pasarela?.detener()
