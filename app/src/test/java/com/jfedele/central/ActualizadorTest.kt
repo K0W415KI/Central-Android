@@ -32,4 +32,13 @@ class ActualizadorTest {
         assertFalse(Actualizador.esMasNueva("1.1", "1.1"))
         assertFalse(Actualizador.esMasNueva("1.0", "1.1"))
     }
+
+    @Test fun sinApiUsaLaRedireccionDeLaPaginaWeb() {
+        val p = Actualizador.desdeWeb("https://github.com/K0W415KI/Umbral-Central/releases/tag/v1.6.2")!!
+        assertEquals("1.6.2", p.version)
+        assertEquals("https://github.com/K0W415KI/Umbral-Central/releases/download/v1.6.2/Umbral-Central-1.6.2.apk", p.apk)
+        assertEquals(0L, p.tamano)
+        assertNull(Actualizador.versionDeRedireccion("https://github.com/K0W415KI/Umbral-Central/releases"))
+        assertNull(Actualizador.versionDeRedireccion("https://github.com/K0W415KI/Umbral-Central/releases/tag/v1.6.2-rc1"))
+    }
 }
