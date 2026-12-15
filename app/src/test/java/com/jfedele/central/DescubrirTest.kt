@@ -174,4 +174,15 @@ class DescubrirTest {
         assertTrue(ApiCamaras.esErrorDeAutenticacion(400, "<env:Value>ter:NotAuthorized</env:Value>"))
         assertFalse(ApiCamaras.esErrorDeAutenticacion(200, "<GetDeviceInformationResponse/>"))
     }
+
+    @Test fun avisaSoloLasCamarasNuevasQueNoEstanDeAlta() {
+        val nuevas = mutableListOf<String>()
+        val g = Memoria()
+        g.camaras = listOf(CamaraCentral("frente", "Frente", "10.0.0.80"))
+        val b = Buscador(g, { g.camaras }, { emptyList() }, { 1L }, alNueva = { nuevas += it.host })
+        b.incorporar(listOf(Hallazgo("a", "10.0.0.80"), Hallazgo("b", "10.0.0.81", 80, "Thingino")))
+        assertEquals(listOf("10.0.0.81"), nuevas)                 // la Frente ya está dada de alta
+        b.incorporar(listOf(Hallazgo("b", "10.0.0.81")))
+        assertEquals(1, nuevas.size)                              // ya conocida: no repite
+    }
 }

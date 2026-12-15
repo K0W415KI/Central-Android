@@ -93,6 +93,8 @@ class Buscador(
     private val buscarEnRed: suspend () -> List<Hallazgo>,
     private val ahora: () -> Long = System::currentTimeMillis,
     private val alcance: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    /** Una cámara que no se conocía y no está dada de alta (para avisarles a los administradores). */
+    private val alNueva: (CamaraEncontrada) -> Unit = {},
 ) {
     private val enCurso = AtomicBoolean(false)
     val buscando: Boolean get() = enCurso.get()
@@ -114,6 +116,7 @@ class Buscador(
     fun incorporar(hallazgos: List<Hallazgo>) {
         val t = ahora()
         val lista = guarda.encontradas.toMutableList()
+        val deAlta = dadasDeAlta().map { it.host }.toSet()
         hallazgos.filter { CamaraCentral.ipDeCasa(it.host) }.distinctBy { it.host }.forEach { h ->
             val i = lista.indexOfFirst { it.id == h.id }.takeIf { it >= 0 } ?: lista.indexOfFirst { it.host == h.host }
             if (i >= 0) {
@@ -126,7 +129,9 @@ class Buscador(
                 // Si cambió de IP, la otra entrada con ese host quedó vieja.
                 lista.removeAll { it !== nueva && it.host == h.host }
             } else {
-                lista += CamaraEncontrada(h.id, h.host, h.puertoOnvif ?: 80, h.fabricante, h.modelo, t, t)
+                val nueva = CamaraEncontrada(h.id, h.host, h.puertoOnvif ?: 80, h.fabricante, h.modelo, t, t)
+                lista += nueva
+                if (h.host !in deAlta) alNueva(nueva)
             }
         }
         guarda.encontradas = lista.filter { t - it.ultimaVez <= OLVIDO }
@@ -223,7 +228,14 @@ object Descubrimiento {
         unico ?: run {
             val ctx = context.applicationContext
             val almacen = AlmacenCamaras(ctx)
-            Buscador(almacen, { almacen.camaras }, { buscar(ctx) }).also { unico = it }
+            val novedades = Novedades(Almacen(ctx))
+            Buscador(almacen, { almacen.camaras }, { buscar(ctx) }, alNueva = { c ->
+                val que = listOf(c.fabricante, c.modelo).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Una cámara" }
+                novedades.anotar(
+                    "camara_encontrada", "Encontré una cámara nueva", "$que en ${c.host}. Agregala desde Administrar la Central.",
+                    soloAdmin = true, clave = "camara:${c.id}", silencioMs = 24 * 3_600_000,
+                )
+            }).also { unico = it }
         }
     }
 
