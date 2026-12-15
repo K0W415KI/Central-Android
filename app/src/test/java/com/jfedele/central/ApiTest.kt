@@ -39,6 +39,8 @@ class ApiTest {
         override suspend fun buscarActualizacion() = actualizacion()
         override fun instalarActualizacion() { instalando++ }
         override fun actualizarSola(si: Boolean) { sola = si }
+        override val dispositivos = Dispositivos(object : GuardaDispositivos { override var dispositivos: String? = null })
+        override fun datosCentral() = JSONObject().put("nombre", "SM-A055M").put("hosts", org.json.JSONArray(listOf("100.82.129.79"))).put("puerto", 47812).put("pasarela", 47813)
     }
 
     private val datos = Memoria(listOf(conMonitor, sinMonitor, sinIp))
@@ -218,5 +220,41 @@ class ApiTest {
         assertEquals(400, pedir(a, "/api/v1/admin/actualizacion", "PUT", Rol.PANEL, "{}").codigo)
         assertFalse(pedir(a, "/api/v1/admin/actualizacion", "PUT", Rol.PANEL, """{"automatica":false}""").cuerpo.getBoolean("automatica"))
         assertFalse(datos.sola)
+    }
+
+    // ---- Vínculo automático (sin QR) ----
+
+    private fun vincular(a: Api, ip: String, cabeceras: Map<String, String>, cuerpo: String = """{"dispositivo":"moto edge 60"}""") =
+        a.publico(Peticion("POST", "/api/v1/vincular", InetAddress.getByName(ip), cuerpo = cuerpo, cabeceras = cabeceras))!!
+
+    @Test fun vinculaSoloPorTailscaleConElHeaderYSinOrigin() {
+        val a = api()
+        assertEquals(403, vincular(a, "192.168.0.5", mapOf("x-central-app" to "wol")).codigo)          // desde la LAN, no
+        assertEquals(400, vincular(a, "100.90.246.2", emptyMap()).codigo)                               // sin header (navegador)
+        assertEquals(400, vincular(a, "100.90.246.2", mapOf("x-central-app" to "otra")).codigo)
+        assertEquals(403, vincular(a, "100.90.246.2", mapOf("x-central-app" to "wol", "origin" to "https://malo.com")).codigo)
+        assertTrue(datos.dispositivos.lista().isEmpty())
+        val r = vincular(a, "100.90.246.2", mapOf("x-central-app" to "wol"))
+        assertEquals(201, r.codigo)
+        assertTrue(r.contarIntento)                                                                     // cuenta para el bloqueo
+        val clave = r.cuerpo.getString("clave")
+        assertEquals("100.82.129.79", r.cuerpo.getJSONObject("central").getJSONArray("hosts").getString(0))
+        val d = datos.dispositivos.validar(clave)!!
+        assertEquals("moto edge 60", d.nombre)
+        assertEquals("wol", d.app)
+        assertFalse(datos.dispositivos.lista().toString().contains(clave))                             // se guarda sólo el hash
+    }
+
+    @Test fun losDispositivosSeVenYSeRevocanDesdeLaAdministracion() {
+        val a = api()
+        val clave = vincular(a, "100.90.246.2", mapOf("x-central-app" to "camaras")).cuerpo.getString("clave")
+        val l = pedir(a, "/api/v1/admin/dispositivos", rol = Rol.PANEL).cuerpo.getJSONArray("dispositivos")
+        assertEquals(1, l.length())
+        assertFalse(l.toString().contains("hash"))
+        assertEquals(403, pedir(a, "/api/v1/admin/dispositivos", rol = Rol.DISPOSITIVO).codigo)         // un dispositivo no administra
+        val id = l.getJSONObject(0).getString("id")
+        assertEquals(200, pedir(a, "/api/v1/admin/dispositivos/$id", "DELETE", Rol.PANEL).codigo)
+        assertNull(datos.dispositivos.validar(clave))
+        assertEquals(404, pedir(a, "/api/v1/admin/dispositivos/$id", "DELETE", Rol.PANEL).codigo)
     }
 }

@@ -170,11 +170,17 @@ object Actualizador {
 
     fun programar(ctx: Context) {
         val js = ctx.getSystemService(JobScheduler::class.java) ?: return
-        if (js.getPendingJob(TRABAJO) != null) return
+        // Reprogramar si quedó el trabajo de una versión anterior sin la condición de celular quieto.
+        val previo = js.getPendingJob(TRABAJO)
+        if (previo != null && previo.isRequireDeviceIdle) return
+        previo?.let { js.cancel(TRABAJO) }
         js.schedule(
             JobInfo.Builder(TRABAJO, ComponentName(ctx, RevisionDiaria::class.java))
                 .setPeriodic(24 * 3_600_000L)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+                // Con la pantalla encendida, Play Protect puede pedir confirmación y esperar a que alguien toque;
+                // con el celular quieto y apagado (como queda siempre) la aprobó sola. Se actualiza así.
+                .setRequiresDeviceIdle(true)
                 .setPersisted(true)
                 .build()
         )

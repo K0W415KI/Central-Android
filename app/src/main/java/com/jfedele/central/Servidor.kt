@@ -19,7 +19,9 @@ import java.security.MessageDigest
  * Con qué entró el pedido: la clave de los celulares vinculados, la clave de administración del QR (prueba de que
  * se tiene el celular en la mano) o una sesión del panel abierta con usuario y contraseña.
  */
-enum class Rol { CELULAR, ADMIN, PANEL;
+enum class Rol { CELULAR, ADMIN, PANEL,
+    /** Clave propia de un dispositivo que se vinculó solo por Tailscale (ver [Dispositivos]). */
+    DISPOSITIVO;
     val administra: Boolean get() = this == ADMIN || this == PANEL
 }
 
@@ -31,6 +33,8 @@ class Peticion(
     val cuerpo: String = "",
     /** El valor de `Authorization: Bearer …` (clave o token de sesión), si vino. */
     val credencial: String? = null,
+    /** Cabeceras en minúscula. */
+    val cabeceras: Map<String, String> = emptyMap(),
 ) {
     /** El cuerpo como JSON, o null si no lo es. */
     fun json(): JSONObject? = runCatching { JSONObject(cuerpo) }.getOrNull()
@@ -41,8 +45,11 @@ class Respuesta(
     val datos: ByteArray,
     val tipo: String,
     val cabeceras: Map<String, String> = emptyMap(),
+    /** Cuenta para el bloqueo por intentos aunque haya salido bien (por ejemplo, un vínculo nuevo). */
+    val contarIntento: Boolean = false,
 ) {
-    constructor(codigo: Int, cuerpo: JSONObject) : this(codigo, cuerpo.toString().toByteArray(Charsets.UTF_8), JSON)
+    constructor(codigo: Int, cuerpo: JSONObject, contarIntento: Boolean = false) :
+        this(codigo, cuerpo.toString().toByteArray(Charsets.UTF_8), JSON, emptyMap(), contarIntento)
 
     /** El cuerpo leído como JSON (respuestas de la API). */
     val cuerpo: JSONObject get() = JSONObject(String(datos, Charsets.UTF_8))
@@ -68,6 +75,8 @@ class Servidor(
     private val publico: (Peticion) -> Respuesta? = { null },
     private val reloj: () -> Long = System::currentTimeMillis,
     private val permitida: (InetAddress) -> Boolean = Red::permitida,
+    /** Host al que se le habló: sólo direcciones propias o nombres de Tailscale (frena el DNS rebinding). */
+    private val hostPermitido: (String) -> Boolean = Red::hostPermitido,
 ) {
     private var socket: ServerSocket? = null
     private var scope: CoroutineScope? = null
@@ -112,15 +121,21 @@ class Servidor(
             if (i <= 0) null else it.substring(0, i).trim().lowercase() to it.substring(i + 1).trim()
         }.toMap()
         if (!permitida(ip)) return@use escribir(s, Respuesta.error(403, "fuera_de_la_red"))
+        // Contra páginas web: el Host tiene que ser la Central (no un dominio ajeno que resuelva a ella) y, si el
+        // navegador manda Origin, tiene que ser la propia Central (el panel); cualquier otro sitio queda afuera.
+        val host = headers["host"].orEmpty()
+        if (!hostPermitido(host)) return@use escribir(s, Respuesta.error(403, "host_no_permitido"))
+        val origen = headers["origin"]
+        if (origen != null && !origen.equals("http://$host", ignoreCase = true)) return@use escribir(s, Respuesta.error(403, "origen_no_permitido"))
         val largo = headers["content-length"]?.toIntOrNull() ?: 0
         if (largo > MAX_CUERPO) return@use escribir(s, Respuesta.error(413, "demasiado_grande"))
         val cuerpo = leerCuerpo(entrada, largo) ?: return@use
         val credencial = headers["authorization"]?.takeIf { it.startsWith("Bearer ", ignoreCase = true) }?.substring(7)?.trim()
-        val base = Peticion(metodo, ruta, ip, Rol.CELULAR, cuerpo, credencial)
+        val base = Peticion(metodo, ruta, ip, Rol.CELULAR, cuerpo, credencial, headers)
         if (metodo == "GET") publico(base)?.let { return@use escribir(s, it) }
         if (bloqueada(ip)) return@use escribir(s, Respuesta.error(429, "demasiados_intentos"))
         publico(base)?.let {
-            if (it.codigo == 401) anotarFallo(ip)
+            if (it.codigo == 401 || it.contarIntento) anotarFallo(ip)
             return@use escribir(s, it)
         }
         val rol = credencial?.takeIf { it.isNotEmpty() }?.let(autenticar)
@@ -128,7 +143,7 @@ class Servidor(
             anotarFallo(ip)
             Respuesta.error(401, "clave")
         } else {
-            val p = Peticion(metodo, ruta, ip, rol, cuerpo, credencial)
+            val p = Peticion(metodo, ruta, ip, rol, cuerpo, credencial, headers)
             runCatching { atender(p) }.getOrElse { Respuesta.error(500, "error_interno") }.also { alAcceder(p) }
         }
         escribir(s, r)

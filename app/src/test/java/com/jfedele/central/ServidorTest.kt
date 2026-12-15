@@ -106,4 +106,31 @@ class ServidorTest {
         listOf("8.8.8.8", "181.46.164.65", "100.63.255.255", "100.128.0.1", "2800:810::1")
             .forEach { assertFalse(it, Red.permitida(ip(it))) }
     }
+
+    @Test fun hostYOrigenPropiosSolamente() {
+        fun ok(h: String) = Red.hostPermitido(h) { listOf("192.168.0.81", "100.82.129.79", "fd7a:115c:a1e0::1") }
+        listOf("192.168.0.81:47812", "100.82.129.79:47812", "127.0.0.1:47812", "central:47812", "sm-a055m.tail1234.ts.net:47812", "[fd7a:115c:a1e0::1]:47812")
+            .forEach { assertTrue(it, ok(it)) }
+        listOf("malo.com", "malo.com:47812", "192.168.0.99:47812", "", "central.malo.com")
+            .forEach { assertFalse(it, ok(it)) }
+    }
+
+    /** Pedido crudo por socket: HttpURLConnection descarta en silencio los headers Origin y Host propios. */
+    private fun crudo(host: String, origen: String?): String = java.net.Socket("127.0.0.1", s.puertoReal!!).use { so ->
+        val pedido = buildString {
+            append("GET /hola HTTP/1.1\r\nHost: $host\r\nAuthorization: Bearer $clave\r\n")
+            origen?.let { append("Origin: $it\r\n") }
+            append("Connection: close\r\n\r\n")
+        }
+        so.getOutputStream().write(pedido.toByteArray())
+        so.getInputStream().bufferedReader().readLine()
+    }
+
+    @Test fun rechazaPedidosDeOtraPaginaODeOtroDominio() {
+        val propio = "127.0.0.1:${s.puertoReal}"
+        assertTrue(crudo(propio, null).contains(" 200 "))
+        assertTrue(crudo(propio, "http://$propio").contains(" 200 "))          // el propio panel
+        assertTrue(crudo(propio, "https://malo.com").contains(" 403 "))        // otra página
+        assertTrue(crudo("malo.com:${s.puertoReal}", null).contains(" 403 "))  // DNS rebinding
+    }
 }

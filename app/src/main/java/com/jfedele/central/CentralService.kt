@@ -35,6 +35,7 @@ data class EstadoCentral(val activa: Boolean = false, val ultimo: String? = null
 class CentralService : Service() {
     private var servidor: Servidor? = null
     private var pasarela: Pasarela? = null
+    private var anuncio: Anuncio? = null
     private var cpu: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
 
@@ -93,18 +94,26 @@ class CentralService : Service() {
             override suspend fun buscarActualizacion(): JSONObject { Actualizador.buscar(ctx); return actualizacion() }
             override fun instalarActualizacion() = Actualizador.actualizar(ctx)
             override fun actualizarSola(si: Boolean) { almacen.actualizarSola = si }
+            override val dispositivos = Dispositivos(almacen)
+            override fun datosCentral(): JSONObject = JSONObject()
+                .put("nombre", Build.MODEL ?: "Central")
+                .put("hosts", JSONArray(Red.direcciones()))
+                .put("puerto", almacen.puerto)
+                .put("pasarela", almacen.puerto + 1)
         }
         val almacenCamaras = AlmacenCamaras(this)
         val api = Api(datos, acciones, version, ApiCamaras(almacenCamaras, { almacen.puerto + 1 }))
         val porClave = Servidor.porClaves { mapOf(Rol.ADMIN to almacen.claveAdmin, Rol.CELULAR to almacen.clave) }
+        // Clave fija (QR) o clave propia de un dispositivo vinculado solo.
+        val porClaveODispositivo: (String) -> Rol? = { c -> porClave(c) ?: Rol.DISPOSITIVO.takeIf { datos.dispositivos.validar(c) != null } }
         val s = Servidor(
             almacen.puerto,
-            { credencial -> porClave(credencial) ?: Rol.PANEL.takeIf { datos.cuenta.valida(credencial) } },
+            { credencial -> porClaveODispositivo(credencial) ?: Rol.PANEL.takeIf { datos.cuenta.valida(credencial) } },
             api::atender, ::anotarAcceso,
             { p -> (if (p.metodo == "GET") archivoPanel(p.ruta) else null) ?: api.publico(p) },
         )
         // Pasarela de video de las cámaras (puerto de la API + 1). Si no abre, la Central sigue sin video de cámaras.
-        val p = Pasarela(almacen.puerto + 1, porClave, { almacenCamaras.camaras }, { ip, rol, c ->
+        val p = Pasarela(almacen.puerto + 1, porClaveODispositivo, { almacenCamaras.camaras }, { ip, rol, c ->
             anotarAcceso(Peticion("VIDEO", "/camaras/${c.id}", ip, rol))
         })
         runCatching { p.iniciar(); pasarela = p }
@@ -112,6 +121,7 @@ class CentralService : Service() {
             s.iniciar()
             servidor = s
             estado.value = EstadoCentral(activa = true)
+            anuncio = Anuncio(this, almacen.puerto).also { it.iniciar() }
         } catch (e: Exception) {
             estado.value = EstadoCentral(activa = false, error = "No se pudo abrir el puerto ${almacen.puerto}: ${e.message}")
             stopSelf()
@@ -215,6 +225,8 @@ class CentralService : Service() {
         servidor = null
         pasarela?.detener()
         pasarela = null
+        anuncio?.detener()
+        anuncio = null
         runCatching { cpu?.release() }
         runCatching { wifi?.release() }
         estado.value = estado.value.copy(activa = false)

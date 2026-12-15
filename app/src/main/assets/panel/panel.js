@@ -103,13 +103,16 @@ function avisar(texto, ok = false) {
 async function cargar() {
   try {
     // Sólo la configuración de la Central: encender y ver el estado de cada PC es tarea de WOL y del Monitor.
-    const [info, config, cuenta, act] = await Promise.all([
+    const [info, config, cuenta, act, cams, disp] = await Promise.all([
       api("GET", "/api/v1/admin/central"), api("GET", "/api/v1/admin/equipos"), api("GET", "/api/v1/admin/usuario"),
-      api("GET", "/api/v1/admin/actualizacion"),
+      api("GET", "/api/v1/admin/actualizacion"), api("GET", "/api/v1/admin/camaras"), api("GET", "/api/v1/admin/dispositivos"),
     ]);
     equipos = config.equipos;
+    camaras = cams.camaras;
     pintarInfo(info);
     pintarEquipos();
+    pintarCamaras();
+    pintarDispositivos(disp.dispositivos);
     pintarCuenta(cuenta);
     pintarActualizacion(act);
   } catch (e) {
@@ -289,6 +292,99 @@ async function cambiarClaveCelulares() {
   } catch (err) { avisar(`No se pudo cambiar la clave: ${err.message}`); }
 }
 
+// ---------- Cámaras ----------
+
+let camaras = [];
+let editandoCamara = null;
+
+function pintarCamaras() {
+  const lista = $("camaras");
+  lista.replaceChildren();
+  $("sin-camaras").hidden = camaras.length > 0;
+  for (const c of camaras) {
+    const t = el("article", "tarjeta equipo");
+    const izq = el("div");
+    izq.append(el("h3", null, c.nombre));
+    izq.append(el("div", "detalle mono", `${c.host} · RTSP ${c.puertoRtsp} · ONVIF ${c.puertoOnvif}`));
+    izq.append(el("div", "detalle", c.usuario ? `Usuario ${c.usuario}${c.tieneContrasena ? " · con contraseña" : " · sin contraseña"}` : "Sin usuario"));
+    const botones = el("div", "botones");
+    const editar = el("button", "secundario", "Editar");
+    editar.addEventListener("click", () => abrirCamara(c));
+    const quitar = el("button", "peligro", "Quitar");
+    quitar.addEventListener("click", () => quitarCamara(c));
+    botones.append(editar, quitar);
+    t.append(izq, botones);
+    lista.append(t);
+  }
+}
+
+function abrirCamara(c) {
+  editandoCamara = c ? c.id : null;
+  $("titulo-camara").textContent = c ? `Editar ${c.nombre}` : "Nueva cámara";
+  $("k-nombre").value = c?.nombre || "";
+  $("k-host").value = c?.host || "";
+  $("k-usuario").value = c?.usuario || "";
+  $("k-contrasena").value = "";
+  $("k-contrasena").placeholder = c?.tieneContrasena ? "Dejala vacía para no cambiarla" : "";
+  $("k-rtsp").value = c?.puertoRtsp || 554;
+  $("k-onvif").value = c?.puertoOnvif || 80;
+  $("error-camara").hidden = true;
+  $("dialogo-camara").showModal();
+}
+
+/** Id estable a partir del nombre: «Cámara del frente» → «camara-del-frente-x7k2». */
+function idNuevo(nombre) {
+  const base = nombre.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "camara";
+  return `${base}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+async function guardarCamara(ev) {
+  ev.preventDefault();
+  const nombre = $("k-nombre").value.trim();
+  const cuerpo = {
+    id: editandoCamara || idNuevo(nombre), nombre, host: $("k-host").value.trim(), usuario: $("k-usuario").value.trim(),
+    puertoRtsp: Number($("k-rtsp").value) || 554, puertoOnvif: Number($("k-onvif").value) || 80,
+  };
+  const pass = $("k-contrasena").value;
+  if (pass) cuerpo.contrasena = pass;
+  try {
+    await api("POST", "/api/v1/admin/camaras", cuerpo);
+    $("dialogo-camara").close();
+    $("k-contrasena").value = "";
+    avisar(`${nombre} quedó guardada.`, true);
+    cargar();
+  } catch (e) { $("error-camara").textContent = e.message; $("error-camara").hidden = false; }
+}
+
+async function quitarCamara(c) {
+  if (!confirm(`¿Quitar ${c.nombre}? Los celulares dejan de verla.`)) return;
+  try { await api("DELETE", `/api/v1/admin/camaras/${encodeURIComponent(c.id)}`); avisar(`Se quitó ${c.nombre}.`, true); cargar(); }
+  catch (e) { avisar(`No se pudo quitar: ${e.message}`); }
+}
+
+// ---------- Dispositivos vinculados ----------
+
+function pintarDispositivos(lista) {
+  const ul = $("dispositivos");
+  ul.replaceChildren();
+  if (!lista.length) { ul.append(el("li", "suave", "Ninguno vinculado solo todavía.")); return; }
+  const nombres = { wol: "Wake on LAN", camaras: "Cámaras" };
+  for (const d of lista) {
+    const li = el("li");
+    const que = el("div", "que");
+    que.append(el("div", null, `${d.nombre} · ${nombres[d.app] || d.app}`));
+    que.append(el("small", null, `Vinculado ${fecha(d.creado)} · último uso ${fecha(d.ultimo)}`));
+    const b = el("button", "peligro", "Revocar");
+    b.addEventListener("click", async () => {
+      if (!confirm(`¿Revocar ${d.nombre} (${nombres[d.app] || d.app})? Va a tener que volver a vincularse.`)) return;
+      try { await api("DELETE", `/api/v1/admin/dispositivos/${encodeURIComponent(d.id)}`); avisar("Revocado.", true); cargar(); }
+      catch (e) { avisar(`No se pudo revocar: ${e.message}`); }
+    });
+    li.append(que, b);
+    ul.append(li);
+  }
+}
+
 // ---------- Actualizaciones ----------
 
 function pintarActualizacion(a) {
@@ -409,6 +505,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("cancelar-contrasena").addEventListener("click", () => $("dialogo-contrasena").close());
   $("cerrar-sesion").addEventListener("click", () => salir());
+  $("nueva-camara").addEventListener("click", () => abrirCamara(null));
+  $("form-camara").addEventListener("submit", guardarCamara);
+  $("cancelar-camara").addEventListener("click", () => $("dialogo-camara").close());
   $("act-buscar").addEventListener("click", buscarActualizacion);
   $("act-instalar").addEventListener("click", instalarActualizacion);
   $("act-sola").addEventListener("change", cambiarAutomatica);

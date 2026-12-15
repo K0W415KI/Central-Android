@@ -81,4 +81,23 @@ class ApiCamarasTest {
         assertFalse(CamaraCentral.ipDeCasa("192.168.0.300"))
         assertEquals(JSONObject().put("a", 1).toString(), """{"a":1}""")
     }
+
+    @Test
+    fun `las credenciales se guardan y solo las recibe un dispositivo vinculado`() {
+        val conClave = """{"id":"cam-1","nombre":"Frente","host":"192.168.0.80","usuario":"admin","contrasena":"secreta-123"}"""
+        assertEquals(201, pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, conClave)!!.codigo)
+        // La administración nunca ve la contraseña.
+        val admin = pedir("/api/v1/admin/camaras", rol = Rol.PANEL)!!.cuerpo.toString()
+        assertFalse(admin.contains("secreta-123"))
+        assertTrue(admin.contains("\"tieneContrasena\":true"))
+        // Editar sin contraseña conserva la que estaba.
+        pedir("/api/v1/admin/camaras", "POST", Rol.PANEL, """{"id":"cam-1","nombre":"Frente nuevo","host":"192.168.0.80"}""")
+        assertEquals("secreta-123", guarda.camaras[0].contrasena)
+        assertEquals("admin", guarda.camaras[0].usuario)
+        // La clave vieja del QR ve sólo la lista; un dispositivo vinculado, la cámara completa.
+        assertFalse(pedir("/api/v1/camaras", rol = Rol.CELULAR)!!.cuerpo.toString().contains("secreta-123"))
+        val c = pedir("/api/v1/camaras", rol = Rol.DISPOSITIVO)!!.cuerpo.getJSONArray("camaras").getJSONObject(0)
+        assertEquals("secreta-123", c.getString("contrasena"))
+        assertEquals("192.168.0.80", c.getString("host"))
+    }
 }

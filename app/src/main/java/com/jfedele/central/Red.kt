@@ -55,6 +55,31 @@ object Red {
     }
 
     /**
+     * El `Host` al que se le habló a la Central (sin el puerto). Se aceptan sus propias direcciones, loopback,
+     * nombres de una sola etiqueta (`central`) y nombres de Tailscale (`*.ts.net`). Cualquier otro dominio se
+     * rechaza: así una página que haga apuntar su propio dominio a la Central (DNS rebinding) no puede leerla.
+     */
+    fun hostPermitido(host: String, propias: () -> List<String> = ::todasLasDirecciones): Boolean {
+        val crudo = host.trim().lowercase()
+        val h = when {
+            crudo.startsWith("[") -> crudo.substringAfter('[').substringBefore(']')   // [IPv6]:puerto
+            crudo.count { it == ':' } == 1 -> crudo.substringBefore(':')             // nombre o IPv4 con puerto
+            else -> crudo                                                            // sin puerto
+        }
+        if (h.isEmpty()) return false
+        val esIp = h.all { it.isDigit() || it == '.' } || h.contains(':')
+        if (!esIp) return !h.contains('.') || h.endsWith(".ts.net")
+        if (h == "127.0.0.1" || h == "::1" || h == "localhost") return true
+        return propias().any { it.equals(h, ignoreCase = true) }
+    }
+
+    /** Todas las direcciones propias (IPv4 e IPv6, sin el sufijo de zona). */
+    fun todasLasDirecciones(): List<String> =
+        runCatching { NetworkInterface.getNetworkInterfaces().toList() }.getOrDefault(emptyList())
+            .flatMap { it.inetAddresses.toList() }
+            .mapNotNull { it.hostAddress?.substringBefore('%') }
+
+    /**
      * La red Wi-Fi (o Ethernet) de verdad, no la VPN de Tailscale: con la VPN activa, la «red activa» es el túnel
      * y el broadcast calculado sobre su dirección no llega a ninguna PC.
      */

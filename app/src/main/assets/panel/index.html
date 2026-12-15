@@ -79,6 +79,16 @@
         <p id="sin-equipos" class="suave" hidden>Todavía no hay equipos. Agregalos a mano o con el enlace del Monitor del sistema.</p>
       </section>
 
+      <section aria-labelledby="t-camaras">
+        <div class="titulo-seccion">
+          <h2 id="t-camaras">Cámaras</h2>
+          <div class="botones"><button id="nueva-camara" class="primario">Agregar</button></div>
+        </div>
+        <p class="suave">Se cargan una sola vez acá; la app Cámaras de cada celular vinculado las ve sola.</p>
+        <div id="camaras" class="lista"></div>
+        <p id="sin-camaras" class="suave" hidden>Todavía no hay cámaras.</p>
+      </section>
+
       <div class="columnas">
         <section aria-labelledby="t-central" class="tarjeta">
           <h2 id="t-central">Este celular</h2>
@@ -88,7 +98,9 @@
 
         <section aria-labelledby="t-celulares" class="tarjeta">
           <h2 id="t-celulares">Celulares vinculados</h2>
-          <p class="suave">Para vincular un celular, escaneá este código desde Wake on LAN.</p>
+          <p class="suave">Las apps se vinculan solas con Tailscale. Desde acá podés revocar cualquiera.</p>
+          <ul id="dispositivos" class="dispositivos"></ul>
+          <p class="suave">Para una versión vieja de Wake on LAN, sin vínculo automático, escaneá este código.</p>
           <div class="qr"><img id="qr" alt="Código para vincular un celular" hidden></div>
           <div class="botones">
             <button id="ver-qr" class="secundario">Mostrar código</button>
@@ -140,6 +152,30 @@
       <p id="error-equipo" class="error" role="alert" hidden></p>
       <div class="botones fin">
         <button type="button" id="cancelar-equipo" class="texto">Cancelar</button>
+        <button type="submit" class="primario">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-camara">
+    <form id="form-camara" method="dialog">
+      <h2 id="titulo-camara">Nueva cámara</h2>
+      <label for="k-nombre">Nombre</label>
+      <input id="k-nombre" maxlength="60" required>
+      <label for="k-host">IP en casa</label>
+      <input id="k-host" required spellcheck="false" placeholder="192.168.0.80">
+      <label for="k-usuario">Usuario de la cámara</label>
+      <input id="k-usuario" autocomplete="off" spellcheck="false" maxlength="64">
+      <label for="k-contrasena">Contraseña de la cámara</label>
+      <input id="k-contrasena" type="password" autocomplete="new-password" maxlength="128">
+      <small id="k-ayuda" class="suave">Se guarda en la Central y sólo la reciben los celulares vinculados.</small>
+      <label for="k-rtsp">Puerto RTSP</label>
+      <input id="k-rtsp" type="number" min="1" max="65535" value="554">
+      <label for="k-onvif">Puerto ONVIF</label>
+      <input id="k-onvif" type="number" min="1" max="65535" value="80">
+      <p id="error-camara" class="error" role="alert" hidden></p>
+      <div class="botones fin">
+        <button type="button" id="cancelar-camara" class="texto">Cancelar</button>
         <button type="submit" class="primario">Guardar</button>
       </div>
     </form>

@@ -19,9 +19,19 @@ data class CamaraCentral(
     val host: String,
     val puertoRtsp: Int = 554,
     val puertoOnvif: Int = 80,
+    /** Usuario y contraseña de la cámara (RTSP/ONVIF). Sólo se entregan a dispositivos vinculados. */
+    val usuario: String = "",
+    val contrasena: String = "",
 ) {
+    /** Para guardar y para los dispositivos vinculados: con credenciales. */
     fun json(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("host", host)
         .put("puertoRtsp", puertoRtsp).put("puertoOnvif", puertoOnvif)
+        .put("usuario", usuario).put("contrasena", contrasena)
+
+    /** Para la administración (panel, WOL): la contraseña nunca sale, sólo si hay una. */
+    fun jsonAdmin(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("host", host)
+        .put("puertoRtsp", puertoRtsp).put("puertoOnvif", puertoOnvif)
+        .put("usuario", usuario).put("tieneContrasena", contrasena.isNotEmpty())
 
     companion object {
         private val ID = Regex("^[A-Za-z0-9-]{1,64}$")
@@ -35,7 +45,8 @@ data class CamaraCentral(
             return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
         }
 
-        fun leer(o: JSONObject): Result<CamaraCentral> = runCatching {
+        /** Alta o cambio desde la administración: contraseña vacía o ausente = conservar la de [previa]. */
+        fun leer(o: JSONObject, previa: CamaraCentral? = null): Result<CamaraCentral> = runCatching {
             val id = o.optString("id").trim()
             require(ID.matches(id)) { "el id no es válido" }
             val nombre = o.optString("nombre").trim()
@@ -45,7 +56,11 @@ data class CamaraCentral(
             val rtsp = o.optInt("puertoRtsp", 554)
             val onvif = o.optInt("puertoOnvif", 80)
             require(rtsp in 1..65535 && onvif in 1..65535) { "los puertos van de 1 a 65535" }
-            CamaraCentral(id, nombre, host, rtsp, onvif)
+            val usuario = if (o.has("usuario")) o.optString("usuario").trim() else previa?.usuario.orEmpty()
+            require(usuario.length <= 64) { "el usuario es demasiado largo" }
+            val contrasena = o.optString("contrasena").takeIf { it.isNotEmpty() } ?: previa?.contrasena.orEmpty()
+            require(contrasena.length <= 128) { "la contraseña es demasiado larga" }
+            CamaraCentral(id, nombre, host, rtsp, onvif, usuario, contrasena)
         }
 
         fun listaDesdeJson(texto: String?): List<CamaraCentral> {
@@ -83,7 +98,9 @@ class RespuestaOnvif(val codigo: Int, val cuerpo: String)
  *  - `GET    /api/v1/admin/camaras`                  lista completa.
  *  - `POST   /api/v1/admin/camaras`                  alta o cambio por id: `{id, nombre, host, puertoRtsp?, puertoOnvif?}`.
  *  - `DELETE /api/v1/admin/camaras/{id}`             baja.
- * La autenticación con la cámara (usuario y contraseña de ONVIF/RTSP) viaja dentro del pedido: la Central no la guarda.
+ * Desde la 1.3.0 la Central guarda usuario y contraseña de cada cámara (alta única en el panel) y se los entrega sólo a
+ * dispositivos vinculados (`GET /api/v1/camaras` con rol DISPOSITIVO). En la administración la contraseña nunca sale
+ * (`tieneContrasena`), y vacía al editar significa «conservar la que estaba».
  */
 class ApiCamaras(
     private val guarda: GuardaCamaras,
@@ -107,8 +124,11 @@ class ApiCamaras(
             if (p.metodo != "GET") Respuesta.error(405, "metodo")
             else Respuesta(
                 200,
-                JSONObject().put("pasarela", puertoPasarela())
-                    .put("camaras", JSONArray(guarda.camaras.map { JSONObject().put("id", it.id).put("nombre", it.nombre) })),
+                JSONObject().put("pasarela", puertoPasarela()).put("camaras", JSONArray(guarda.camaras.map {
+                    // Sólo un dispositivo vinculado recibe la cámara completa (dirección y credenciales) para ir directo
+                    // en casa; la clave vieja del QR sigue viendo sólo la lista.
+                    if (p.rol == Rol.DISPOSITIVO) it.json() else JSONObject().put("id", it.id).put("nombre", it.nombre)
+                })),
             )
         seg.size == 3 && seg[1] == "onvif" -> {
             val c = guarda.camaras.firstOrNull { it.id == seg[0] }
@@ -127,10 +147,10 @@ class ApiCamaras(
 
     private fun admin(p: Peticion, seg: List<String>): Respuesta = when {
         seg.isEmpty() -> when (p.metodo) {
-            "GET" -> Respuesta(200, JSONObject().put("camaras", JSONArray(guarda.camaras.map { it.json() })))
+            "GET" -> Respuesta(200, JSONObject().put("camaras", JSONArray(guarda.camaras.map { it.jsonAdmin() })))
             "POST" -> {
                 val o = p.json()
-                val c = o?.let { CamaraCentral.leer(it) }
+                val c = o?.let { j -> CamaraCentral.leer(j, guarda.camaras.firstOrNull { it.id == j.optString("id").trim() }) }
                 when {
                     c == null -> Respuesta(400, JSONObject().put("error", "datos_invalidos").put("detalle", "el cuerpo no es JSON"))
                     c.isFailure -> Respuesta(400, JSONObject().put("error", "datos_invalidos").put("detalle", c.exceptionOrNull()?.message ?: ""))
@@ -138,7 +158,7 @@ class ApiCamaras(
                         val nueva = c.getOrThrow()
                         val existia = guarda.camaras.any { it.id == nueva.id }
                         guarda.camaras = if (existia) guarda.camaras.map { if (it.id == nueva.id) nueva else it } else guarda.camaras + nueva
-                        Respuesta(if (existia) 200 else 201, nueva.json())
+                        Respuesta(if (existia) 200 else 201, nueva.jsonAdmin())
                     }
                 }
             }

@@ -32,6 +32,10 @@ interface Datos {
     /** Arranca la descarga e instalación en segundo plano (la Central se reinicia sola al terminar). */
     fun instalarActualizacion()
     fun actualizarSola(si: Boolean)
+    /** Celulares y apps vinculados solos por Tailscale. */
+    val dispositivos: Dispositivos
+    /** Cómo llegar a la Central: `{nombre, hosts, puerto, pasarela}` (para el vínculo automático). */
+    fun datosCentral(): JSONObject
 }
 
 /**
@@ -55,9 +59,12 @@ interface Datos {
  *  - `PUT    /api/v1/admin/actualizacion`    `{automatica: true|false}`.
  *  - `POST   /api/v1/admin/actualizacion/buscar`    consulta GitHub ahora.
  *  - `POST   /api/v1/admin/actualizacion/instalar`  baja, verifica la firma e instala (202; se reinicia sola).
+ *  - `GET    /api/v1/admin/dispositivos`     celulares y apps vinculados solos (sin sus claves).
+ *  - `DELETE /api/v1/admin/dispositivos/{id}` revoca uno: su clave deja de valer.
  * Sin credencial (ver [publico]):
  *  - `GET    /api/v1/sesion`                 si ya hay usuario creado.
  *  - `POST   /api/v1/sesion`                 `{usuario, contrasena, recordar}` → `{token, vence}`.
+ *  - `POST   /api/v1/vincular`               vínculo automático sin QR (ver [vincular]).
  */
 class Api(
     private val datos: Datos,
@@ -141,6 +148,13 @@ class Api(
             "POST" -> cambiarUsuario(p)
             else -> Respuesta.error(405, "metodo")
         }
+        seg == listOf("dispositivos") -> soloGet(p) {
+            Respuesta(200, JSONObject().put("dispositivos", JSONArray(datos.dispositivos.lista().map { it.publico() })))
+        }
+        seg.size == 2 && seg[0] == "dispositivos" ->
+            if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
+            else if (datos.dispositivos.revocar(seg[1])) Respuesta(200, JSONObject().put("revocado", true))
+            else Respuesta.error(404, "dispositivo_desconocido")
         seg == listOf("sesion") ->
             if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
             else {
@@ -155,6 +169,7 @@ class Api(
      * bloqueo del servidor. Null si la ruta no es de estas.
      */
     fun publico(p: Peticion): Respuesta? {
+        if (p.ruta.trimEnd('/') == "/api/v1/vincular") return vincular(p)
         if (p.ruta.trimEnd('/') != "/api/v1/sesion") return null
         val c = datos.cuenta
         return when (p.metodo) {
@@ -168,6 +183,31 @@ class Api(
             }
             else -> Respuesta.error(405, "metodo")
         }
+    }
+
+    /**
+     * Vínculo automático: una app de la casa (WOL, Cámaras) se vincula sola, sin QR. Sólo si:
+     *  - llega por Tailscale (la cuenta de Tailscale es la que dice que el equipo es del usuario);
+     *  - trae `X-Central-App` (un navegador no puede mandarlo sin un preflight que la Central no acepta);
+     *  - no trae `Origin` (no viene de una página web).
+     * Cada vínculo cuenta para el bloqueo de 10 intentos por minuto.
+     */
+    private fun vincular(p: Peticion): Respuesta {
+        if (p.metodo != "POST") return Respuesta.error(405, "metodo")
+        val app = p.cabeceras["x-central-app"]?.trim()?.lowercase()
+        if (app == null || app !in APPS) return Respuesta.error(400, "app_desconocida")
+        if (p.cabeceras.containsKey("origin")) return Respuesta.error(403, "origen_no_permitido")
+        if (!Red.esTailscale(p.ip.hostAddress ?: "")) {
+            return Respuesta(403, JSONObject().put("error", "solo_tailscale").put("detalle", "el vínculo automático es sólo por Tailscale"))
+        }
+        val nombre = p.json()?.optString("dispositivo").orEmpty()
+        val (d, clave) = datos.dispositivos.vincular(nombre, app)
+        return Respuesta(
+            201,
+            JSONObject().put("clave", clave).put("dispositivo", JSONObject().put("id", d.id).put("nombre", d.nombre))
+                .put("central", datos.datosCentral()),
+            contarIntento = true,
+        )
     }
 
     private fun cambiarUsuario(p: Peticion): Respuesta {
@@ -252,5 +292,7 @@ class Api(
     companion object {
         /** IPv4 o nombre de equipo simple; nada que pueda romper una URL. */
         private val IP = Regex("^[A-Za-z0-9.-]{1,253}$")
+        /** Apps que se pueden vincular solas. */
+        val APPS = setOf("wol", "camaras")
     }
 }
