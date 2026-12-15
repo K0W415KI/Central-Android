@@ -1,6 +1,8 @@
-# Central — el celular viejo que queda en casa
+<p align="center"><img src="docs/logo.png" alt="Umbral" width="480"></p>
 
-App Android que convierte un celular viejo, enchufado y conectado al Wi-Fi de casa, en la **central** de [WOL-Android](https://github.com/K0W415KI/WOL-Android): desde cualquier lado, por **Tailscale**, le pedís que encienda la PC o que te diga cómo está.
+# Umbral Central — el celular viejo que queda en casa
+
+App Android que convierte un celular viejo, enchufado y conectado al Wi-Fi de casa, en la **central** de [Umbral](https://github.com/K0W415KI/Umbral): desde cualquier lado, por **Tailscale**, los celulares de la casa encienden las PC, ven las cámaras, saben quién está y reciben avisos.
 
 Sirve aunque el proveedor de internet use CGNAT: no se abre ningún puerto en el router.
 
@@ -14,10 +16,16 @@ Sirve aunque el proveedor de internet use CGNAT: no se abre ningún puerto en el
 
 ## Qué hace y qué no
 
-La Central **centraliza**: recibe los pedidos de los celulares y los reenvía en la red de casa, y guarda el registro de equipos y claves. Las tareas de cada sistema quedan en él: encender y ver el estado de una PC se hace desde **Wake on LAN**; las métricas y alertas son del **Monitor del sistema**. Por eso ni la pantalla ni el panel tienen botón de encender ni muestran el estado de las PC.
+La Central **centraliza**: recibe los pedidos de los celulares y los reenvía en la red de casa, y guarda el registro de equipos y claves. Las tareas de cada sistema quedan en él: encender y ver el estado de una PC se hace desde **Umbral**; las métricas y alertas son del **Monitor del sistema**; el video, de cada cámara. Por eso ni la pantalla ni el panel tienen botón de encender ni muestran el estado de las PC.
+
+Además de reenviar, la Central:
+- lleva el **grupo de la casa**: cada celular que se une es un miembro con su propia clave; el primero administra;
+- junta **novedades** para los avisos (PC encendida, incidente crítico del Monitor, Central desenchufada o caliente, llegadas, cámaras y equipos nuevos);
+- **busca cámaras** en la red una vez por día (WS-Discovery de ONVIF y barrido del puerto 554), para que un administrador las agregue;
+- lee los equipos conectados al **router** (Sagemcom F@st), sólo lectura.
 
 ```
-Celular (afuera) ──Tailscale──► Central (celular viejo en casa) ──Wi-Fi──► PC
+Umbral (afuera) ──Tailscale──► Central (celular viejo en casa) ──Wi-Fi──► PC, cámaras, router
                                   · manda el magic packet en la red de casa
                                   · le consulta al Monitor del sistema
 ```
@@ -27,7 +35,7 @@ Celular (afuera) ──Tailscale──► Central (celular viejo en casa) ──
 1. En el celular viejo: instalá **Tailscale** (misma cuenta que tu celular) e instalá el APK de la Central.
 2. Abrí la Central y activala. Permitile funcionar **sin restricciones de batería** (lo pide la propia app) y las notificaciones (queda un aviso fijo mientras atiende).
 3. Agregá cada PC escaneando el código del **Monitor del sistema** (*Ajustes › Privacidad › Celular*) o cargándola a mano (nombre, MAC y, opcional, IP y puerto para ver si está prendida).
-4. Tocá **Vincular un celular** y escaneá el código desde Wake on LAN.
+4. Abrí **Umbral** en tu celular, en el Wi-Fi de casa y con Tailscale: encuentra la Central y se une solo (el primero administra). Para versiones viejas sigue estando **Vincular un celular** con QR.
 
 Dejalo enchufado. Si tu celular tiene límite de carga (80 %), activalo: cuida la batería.
 
@@ -67,6 +75,28 @@ Con una sesión del panel o la clave del QR (los celulares vinculados reciben 40
 | DELETE | `/api/v1/admin/sesion` | Cerrar la sesión |
 | GET · POST | `/api/v1/sesion` (sin credencial) | Si hay usuario; entrar con `{usuario, contrasena, recordar}` |
 
+### Grupo de la casa y avisos
+
+Con la clave propia de un miembro (la que recibe Umbral al unirse por `POST /api/v1/vincular`). Umbral informa dónde está con `X-Central-Lugar: casa|afuera`.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/v1/grupo` | `{yo, administro, miembros:[{id, nombre, modelo, admin, lugar, ultimo}]}` |
+| PUT | `/api/v1/grupo/yo` | `{nombre}`: el miembro cambia su nombre |
+| PUT · DELETE | `/api/v1/grupo/{id}` | `{nombre?, admin?}` o sacarlo de la casa (sólo administradores; nunca deja la casa sin administrador: 409) |
+| GET | `/api/v1/novedades[/{id}]` | Novedades posteriores a `id` para los avisos (las de administración, sólo a administradores) |
+
+Los miembros administradores pueden todo lo de `/api/v1/admin`, sin usuario ni contraseña.
+
+### Router (sólo lectura)
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET · PUT · DELETE | `/api/v1/admin/router` | Configuración (sin la contraseña) · `{url, usuario, contrasena?}`: prueba entrar y guarda · olvidar |
+| GET | `/api/v1/admin/red` | Equipos que conoce el router: `{equipos:[{mac, ip, nombre, activo, interfaz, tipo}]}` |
+
+Protocolo XMO de Sagemcom (`/cgi/json-req`, SHA-512). El cliente sólo implementa `logIn`, `getValue` y `logOut`, cierra la sesión después de cada lectura y fija la huella del certificado HTTPS la primera vez.
+
 ### Cámaras (pasarela de video)
 
 La Central deja ver desde afuera las cámaras de la casa que se le dieron de alta (la app **Cámaras** lo hace al vincularse con el QR de administración). Sólo IPv4 de la red de casa; nunca reenvía a otro lado.
@@ -77,6 +107,10 @@ La Central deja ver desde afuera las cámaras de la casa que se le dieron de alt
 | POST | `/api/v1/camaras/{id}/onvif/{servicio}` | Reenvía el sobre SOAP (PTZ) a la cámara; servicios `device_service`, `media_service`, `ptz_service` |
 | GET · POST | `/api/v1/admin/camaras` | Lista completa · alta o cambio por id `{id, nombre, host, puertoRtsp?, puertoOnvif?}` |
 | DELETE | `/api/v1/admin/camaras/{id}` | Baja |
+| GET | `/api/v1/admin/camaras/encontradas` | Cámaras halladas en la red sin dar de alta (`tipo` deducido: `thingino`, `dahua` o null) |
+| POST | `/api/v1/admin/camaras/buscar` · `/encontradas/{id}/ignorar` | Buscar ahora · no mostrarla más |
+
+Cada cámara tiene `tipo` (`thingino` o `dahua`), que define la ruta RTSP. Al darla de alta, la Central comprueba usuario y contraseña con la cámara (ONVIF o un DESCRIBE de RTSP) y no guarda credenciales que la cámara rechaza.
 
 **Pasarela** (puerto de la API + 1, `47813`): el celular abre TCP y manda `CAMARA/1 <id> <clave>\r\n`; con red de casa o Tailscale, clave válida y cámara dada de alta, la Central conecta a su RTSP, responde `OK` y copia bytes en los dos sentidos sin mirarlos (la contraseña de la cámara viaja dentro del RTSP, la Central no la conoce). Mismo bloqueo por intentos que la API, hasta 6 streams a la vez, y cada conexión queda en los accesos.
 
@@ -88,7 +122,7 @@ Las páginas del panel (`/`, `/panel.css`, `/panel.js`) se entregan sin clave po
 ./gradlew testDebugUnitTest assembleRelease
 ```
 
-Requiere JDK 17+ y Android SDK 35. Se firma con la misma clave fija que WOL-Android (propiedad `wolFirma`, ver el README de WOL-Android).
+Requiere JDK 17+ y Android SDK 35. Se firma con la misma clave fija que Umbral (propiedad `wolFirma`, ver el README de Umbral). Las versiones se pasan con `-PcentralVersionCode` y `-PcentralVersionName`.
 
 ## Estructura
 
@@ -100,4 +134,13 @@ Requiere JDK 17+ y Android SDK 35. Se firma con la misma clave fija que WOL-Andr
 | `Red.kt` / `Monitor.kt` | Magic packet por el Wi-Fi real (no la VPN), chequeo por TCP y consulta al Monitor |
 | `Equipos.kt` / `Vinculo.kt` | Equipos guardados, código del Monitor y QR de vínculo |
 | `MainActivity.kt` | Pantalla de la Central |
+| `Dispositivos.kt` | Grupo de la casa: miembros, administradores y presencia |
+| `Novedades.kt` | Novedades para los avisos y el vigilante que las genera |
+| `Descubrir.kt` · `Camaras.kt` · `Pasarela.kt` | Búsqueda de cámaras, alta con verificación y pasarela de video |
+| `Router.kt` | Router Sagemcom en sólo lectura (XMO) |
+| `Actualizador.kt` | Actualización desatendida desde GitHub Releases, con verificación de firma |
 | `assets/panel/` | Panel web de administración (HTML, CSS y JS sin librerías) |
+
+## Licencia
+
+[Apache 2.0](LICENSE).

@@ -20,17 +20,24 @@ Hecho hasta la 1.3.0 (2026-12-14): servidor con clave y bloqueo por intentos, en
 - ✅ **Tailnet** (2026-12-15): sólo equipos del usuario: la PC (`pc-escritorio`), el A05 (`a05-central`) y el Edge (`moto-edge`). Cualquier equipo nuevo del tailnet puede vincularse solo; se revoca desde el panel.
 - ⬜ **MagicDNS:** confirmar si está activo y con qué nombre figura el A05. Hoy las apps llegan por el anuncio NSD y por la IP de Tailscale.
 
-## Ideas (no empezadas)
+## Hecho después de la 1.3.0 (2026-12-15)
+- ✅ Grupo de la casa (miembros, administradores, presencia), app unificada **Umbral**.
+- ✅ Búsqueda de cámaras en la red y cámaras Dahua/Imou (de la sesión de Cámaras).
+- ⬜ Probar la cámara Dahua de 192.168.0.62 cuando esté reseteada (video directo y por la pasarela; Media3 con query en la URL).
+
+## Ideas
 
 Todas respetan la regla: la Central sólo centraliza y reenvía; cada tarea queda en su sistema. Orden sugerido: 1 → 2 → 3.
 
-### 1. ⬜ Avisos al celular, sin nube
+### 1. ✅ Avisos al celular, sin nube (1.5.0, 2026-12-15)
+- Hecho: `Novedades.kt` + vigilancia cada minuto; Umbral las notifica cada 15 min por canales. Falta probar uno real (desenchufar la Central).
 - **Qué:** notificaciones en el celular cuando pasa algo: la PC se encendió, el Monitor abrió un incidente crítico (temperatura, disco lleno), la Central está desenchufada o caliente, apareció un equipo nuevo en el Wi-Fi (si está la idea 2).
 - **Cómo:** WOL le consulta a la Central cada cierto tiempo (WorkManager) un resumen de novedades y muestra la notificación. La Central junta lo del Monitor, lo propio y, si existe, lo del router.
 - **Límite:** Android permite consultas en segundo plano como mucho cada 15 min, así que el aviso puede demorar. Para avisos instantáneos haría falta push (Firebase u otra nube), que rompe «todo en casa»; por eso la versión sin nube.
 - Relacionado: «Avisos en el celular» del backlog de WOL-Android.
 
-### 2. ⬜ Router: quién está en casa (sólo lectura)
+### 2. ✅ Router: quién está en casa (sólo lectura) (1.6.0, 2026-12-15)
+- Hecho: `Router.kt` (XMO logIn/getValue/logOut), tarjeta «Red de casa» en Umbral, aviso de equipo nuevo. Probado con el router real.
 - **Qué:** ver desde WOL qué equipos están conectados al Wi-Fi ahora: si están los celulares de la familia, si la PC está prendida aunque el Monitor esté cerrado, si apareció un equipo desconocido.
 - **Cómo:** la Central consulta la lista de clientes del Sagemcom (API XMO, como `scripts/router_sagemcom.py hosts` del proyecto de seguridad) y se la pasa a WOL. El usuario y la contraseña del router quedan en la Central (almacenamiento protegido por dispositivo) y nunca van al celular.
 - **Límite:** sólo lectura. Cambiar cosas del router desde afuera (bloquear equipos, abrir puertos) queda afuera salvo decisión explícita.
