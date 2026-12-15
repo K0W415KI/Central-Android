@@ -22,21 +22,30 @@ data class CamaraCentral(
     /** Usuario y contraseña de la cámara (RTSP/ONVIF). Sólo se entregan a dispositivos vinculados. */
     val usuario: String = "",
     val contrasena: String = "",
+    /** Marca, para saber las rutas RTSP: [THINGINO] (`/ch0`, `/ch1`) o [DAHUA] (también Imou: `/cam/realmonitor`). */
+    val tipo: String = THINGINO,
 ) {
+    /** Ruta RTSP del stream principal (alta) o del secundario (liviano), con la query si la tiene. */
+    fun rutaRtsp(alta: Boolean): String = if (tipo == DAHUA) "/cam/realmonitor?channel=1&subtype=${if (alta) 0 else 1}"
+        else if (alta) "/ch0" else "/ch1"
+
     /** Para guardar y para los dispositivos vinculados: con credenciales. */
     fun json(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("host", host)
         .put("puertoRtsp", puertoRtsp).put("puertoOnvif", puertoOnvif)
-        .put("usuario", usuario).put("contrasena", contrasena)
+        .put("usuario", usuario).put("contrasena", contrasena).put("tipo", tipo)
 
     /** Para la administración (panel, WOL): la contraseña nunca sale, sólo si hay una. */
     fun jsonAdmin(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("host", host)
         .put("puertoRtsp", puertoRtsp).put("puertoOnvif", puertoOnvif)
-        .put("usuario", usuario).put("tieneContrasena", contrasena.isNotEmpty())
+        .put("usuario", usuario).put("tieneContrasena", contrasena.isNotEmpty()).put("tipo", tipo)
 
     companion object {
         private val ID = Regex("^[A-Za-z0-9-]{1,64}$")
         /** Rutas de `/api/v1/admin/camaras/…` que no pueden ser el id de una cámara. */
         val RESERVADOS = setOf("encontradas", "buscar")
+        const val THINGINO = "thingino"
+        const val DAHUA = "dahua"
+        val TIPOS = setOf(THINGINO, DAHUA)
         private val IPV4 = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""")
 
         /** Sólo IPv4 privadas (10/8, 172.16/12, 192.168/16): nada que salga de casa. */
@@ -59,11 +68,14 @@ data class CamaraCentral(
             val rtsp = o.optInt("puertoRtsp", 554)
             val onvif = o.optInt("puertoOnvif", 80)
             require(rtsp in 1..65535 && onvif in 1..65535) { "los puertos van de 1 a 65535" }
-            val usuario = if (o.has("usuario")) o.optString("usuario").trim() else previa?.usuario.orEmpty()
+            val tipo = if (o.has("tipo") && !o.isNull("tipo")) o.optString("tipo").trim().lowercase() else previa?.tipo ?: THINGINO
+            require(tipo in TIPOS) { "el tipo tiene que ser thingino o dahua" }
+            val usuario = (if (o.has("usuario")) o.optString("usuario").trim() else previa?.usuario.orEmpty())
+                .ifEmpty { if (tipo == DAHUA) "admin" else "" }
             require(usuario.length <= 64) { "el usuario es demasiado largo" }
             val contrasena = o.optString("contrasena").takeIf { it.isNotEmpty() } ?: previa?.contrasena.orEmpty()
             require(contrasena.length <= 128) { "la contraseña es demasiado larga" }
-            CamaraCentral(id, nombre, host, rtsp, onvif, usuario, contrasena)
+            CamaraCentral(id, nombre, host, rtsp, onvif, usuario, contrasena, tipo)
         }
 
         fun listaDesdeJson(texto: String?): List<CamaraCentral> {
@@ -110,7 +122,7 @@ class RespuestaOnvif(val codigo: Int, val cuerpo: String)
  *  - `POST /api/v1/camaras/{id}/onvif/{servicio}`    reenvía el sobre SOAP (PTZ) a la cámara y devuelve su respuesta.
  *  Sólo con la clave de administración:
  *  - `GET    /api/v1/admin/camaras`                  lista completa.
- *  - `POST   /api/v1/admin/camaras`                  alta o cambio por id: `{id, nombre, host, puertoRtsp?, puertoOnvif?}`.
+ *  - `POST   /api/v1/admin/camaras`                  alta o cambio por id: `{id, nombre, host, puertoRtsp?, puertoOnvif?, usuario?, contrasena?, tipo?}`.
  *  - `DELETE /api/v1/admin/camaras/{id}`             baja.
  *  - `GET    /api/v1/admin/camaras/encontradas`      búsqueda en la red: `{buscando, ultimaBusqueda, camaras}`.
  *  - `POST   /api/v1/admin/camaras/buscar`           arranca una búsqueda (202).
@@ -271,7 +283,11 @@ class ApiCamaras(
          */
         suspend fun verificarCredenciales(c: CamaraCentral): Verificacion {
             val hora = runCatching { reenviarOnvif(c, "device_service", sobre(null, "<GetSystemDateAndTime xmlns=\"$DEVICE\"/>")) }
-                .getOrElse { return Verificacion.SIN_RESPUESTA }
+                .getOrNull()
+            if (hora == null || hora.codigo !in 200..299 || !hora.cuerpo.contains("GetSystemDateAndTimeResponse")) {
+                // Sin ONVIF (las Dahua/Imou suelen venir con ONVIF apagado): se prueba con el RTSP liviano.
+                return verificarPorRtsp(c)
+            }
             val desfase = leerHoraUtc(hora.cuerpo)?.let { it - System.currentTimeMillis() } ?: 0L
             val nonce = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
             val firmado = sobre(seguridad(c.usuario, c.contrasena, nonce, System.currentTimeMillis() + desfase),
@@ -280,6 +296,19 @@ class ApiCamaras(
             return when {
                 esErrorDeAutenticacion(r.codigo, r.cuerpo) -> Verificacion.CREDENCIALES
                 r.codigo in 200..299 && r.cuerpo.contains("GetDeviceInformationResponse") -> Verificacion.VALIDA
+                else -> Verificacion.SIN_RESPUESTA
+            }
+        }
+
+        /** DESCRIBE con Digest al stream liviano: 2xx = valen, 401 = no valen. Una sola prueba. */
+        suspend fun verificarPorRtsp(
+            c: CamaraCentral,
+            describir: suspend (CamaraCentral) -> Rtsp.Respuesta = { Rtsp.describir(it.host, it.puertoRtsp, it.rutaRtsp(false), it.usuario, it.contrasena) },
+        ): Verificacion {
+            val r = runCatching { describir(c) }.getOrElse { return Verificacion.SIN_RESPUESTA }
+            return when (r.codigo) {
+                in 200..299 -> Verificacion.VALIDA
+                401, 403 -> Verificacion.CREDENCIALES
                 else -> Verificacion.SIN_RESPUESTA
             }
         }

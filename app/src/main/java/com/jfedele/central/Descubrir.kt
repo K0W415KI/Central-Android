@@ -41,6 +41,8 @@ data class Hallazgo(
     val puertoOnvif: Int? = null,
     val fabricante: String = "",
     val modelo: String = "",
+    /** [CamaraCentral.THINGINO], [CamaraCentral.DAHUA] o null si no se pudo deducir. */
+    val tipo: String? = null,
 )
 
 /** Una cámara vista en la red de casa que todavía no se dio de alta. */
@@ -53,9 +55,11 @@ data class CamaraEncontrada(
     val primeraVez: Long,
     val ultimaVez: Long,
     val ignorada: Boolean = false,
+    val tipo: String? = null,
 ) {
     fun json(): JSONObject = JSONObject().put("id", id).put("host", host).put("puertoOnvif", puertoOnvif)
         .put("fabricante", fabricante).put("modelo", modelo).put("primeraVez", primeraVez).put("ultimaVez", ultimaVez)
+        .put("tipo", tipo ?: JSONObject.NULL)
 
     private fun guardado(): JSONObject = json().put("ignorada", ignorada)
 
@@ -64,6 +68,7 @@ data class CamaraEncontrada(
             CamaraEncontrada(
                 o.getString("id"), o.getString("host"), o.optInt("puertoOnvif", 80), o.optString("fabricante"),
                 o.optString("modelo"), o.optLong("primeraVez"), o.optLong("ultimaVez"), o.optBoolean("ignorada"),
+                o.optString("tipo").takeIf { it in CamaraCentral.TIPOS },
             )
         }.getOrNull()
 
@@ -124,12 +129,13 @@ class Buscador(
                 val nueva = v.copy(
                     host = h.host, puertoOnvif = h.puertoOnvif ?: v.puertoOnvif, ultimaVez = t,
                     fabricante = h.fabricante.ifEmpty { v.fabricante }, modelo = h.modelo.ifEmpty { v.modelo },
+                    tipo = h.tipo ?: v.tipo,
                 )
                 lista[i] = nueva
                 // Si cambió de IP, la otra entrada con ese host quedó vieja.
                 lista.removeAll { it !== nueva && it.host == h.host }
             } else {
-                val nueva = CamaraEncontrada(h.id, h.host, h.puertoOnvif ?: 80, h.fabricante, h.modelo, t, t)
+                val nueva = CamaraEncontrada(h.id, h.host, h.puertoOnvif ?: 80, h.fabricante, h.modelo, t, t, tipo = h.tipo)
                 lista += nueva
                 if (h.host !in deAlta) alNueva(nueva)
             }
@@ -200,14 +206,26 @@ object WsDiscovery {
                     ?.substringAfter("onvif://www.onvif.org/$tipo/")
                     ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }?.trim().orEmpty()
                 val direccion = etiqueta(bloque, "Address").orEmpty()
+                val fabricante = scope("mfr").ifEmpty { scope("name") }.take(60)
                 Hallazgo(
                     id = idDesde(direccion, xaddr.host),
                     host = xaddr.host,
                     puertoOnvif = if (xaddr.port > 0) xaddr.port else 80,
-                    fabricante = scope("mfr").ifEmpty { scope("name") }.take(60),
+                    fabricante = fabricante,
                     modelo = scope("hardware").take(60),
+                    tipo = tipoPorFabricante("$fabricante ${scope("name")}"),
                 )
             }.toList()
+    }
+
+    /** Por lo que la cámara dice de sí misma en los scopes. */
+    fun tipoPorFabricante(texto: String): String? {
+        val t = texto.lowercase()
+        return when {
+            "dahua" in t || "imou" in t -> CamaraCentral.DAHUA
+            "thingino" in t -> CamaraCentral.THINGINO
+            else -> null
+        }
     }
 
     /** `urn:uuid:2419d68a-…` → `2419d68a-…`; sin uuid usable, `ip-10-0-0-5`. */
@@ -246,7 +264,15 @@ object Descubrimiento {
         val rtsp = async { runCatching { barrer554(wifi.first) }.getOrDefault(emptyList()) }
         val porOnvif = onvif.await()
         val hosts = porOnvif.map { it.host }.toSet()
-        porOnvif + rtsp.await().filter { it !in hosts }.map { Hallazgo(WsDiscovery.idDeHost(it), it) }
+        // Las que sólo abrieron el 554: un DESCRIBE sin credenciales (no se prueba ninguna contraseña) dice por el realm
+        // del 401 si es Dahua/Imou.
+        val soloRtsp = rtsp.await().filter { it !in hosts }.map { ip ->
+            async {
+                val tipo = runCatching { Rtsp.tipoPorRealm(Rtsp.describir(ip, 554, "/", timeoutMs = 2000)) }.getOrNull()
+                Hallazgo(WsDiscovery.idDeHost(ip), ip, tipo = tipo)
+            }
+        }.awaitAll()
+        porOnvif + soloRtsp
     }
 
     /** IPv4 propia en el Wi-Fi (o Ethernet) de casa y el nombre de esa interfaz. */
