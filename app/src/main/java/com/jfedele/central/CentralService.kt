@@ -58,6 +58,7 @@ class CentralService : Service() {
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "central:wifi").apply { setReferenceCounted(false); acquire() }
         iniciarServidor()
         Vigia.programar(this)
+        Actualizador.programar(this)
     }
 
     private val accesos = ArrayDeque<JSONObject>()
@@ -81,6 +82,16 @@ class CentralService : Service() {
             override fun cambiarClaveCelulares(): String { almacen.cambiarClave(); return enlaceCelulares() }
             override fun qrPng(texto: String) = Vinculo.qrPng(texto)
             override val cuenta = Cuenta(almacen)
+            override fun actualizacion(): JSONObject = JSONObject()
+                .put("actual", Actualizador.versionActual(ctx))
+                .put("disponible", almacen.actDisponible ?: JSONObject.NULL)
+                .put("automatica", almacen.actualizarSola)
+                .put("ultimaRevision", almacen.actRevision.takeIf { it > 0 } ?: JSONObject.NULL)
+                .put("estado", almacen.actEstado ?: JSONObject.NULL)
+                .put("enCurso", Actualizador.ocupado)
+            override suspend fun buscarActualizacion(): JSONObject { Actualizador.buscar(ctx); return actualizacion() }
+            override fun instalarActualizacion() = Actualizador.actualizar(ctx)
+            override fun actualizarSola(si: Boolean) { almacen.actualizarSola = si }
         }
         val api = Api(datos, acciones, version)
         val porClave = Servidor.porClaves { mapOf(Rol.ADMIN to almacen.claveAdmin, Rol.CELULAR to almacen.clave) }

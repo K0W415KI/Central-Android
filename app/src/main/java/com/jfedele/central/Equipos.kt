@@ -134,6 +134,27 @@ class Almacen(context: Context) : GuardaCuenta {
 
     val puerto: Int get() = prefs.getInt("puerto", PUERTO)
 
+    // ---- Actualizaciones (ver Actualizador) ----
+
+    /** Si se actualiza sola una vez por día. Se puede apagar desde WOL o el panel. */
+    var actualizarSola: Boolean
+        get() = prefs.getBoolean("actSola", true)
+        set(v) { prefs.edit().putBoolean("actSola", v).apply() }
+    var actEstado: String?
+        get() = prefs.getString("actEstado", null)
+        set(v) { prefs.edit().putString("actEstado", v).commit() }
+    /** Versión más nueva que la instalada encontrada en la última revisión (null si está al día). */
+    var actDisponible: String?
+        get() = prefs.getString("actDisponible", null)
+        set(v) { prefs.edit().putString("actDisponible", v).apply() }
+    var actRevision: Long
+        get() = prefs.getLong("actRevision", 0L)
+        set(v) { prefs.edit().putLong("actRevision", v).apply() }
+    /** Versión que se está instalando: al relanzarse se confirma que quedó. */
+    var actPendiente: String?
+        get() = prefs.getString("actPendiente", null)
+        set(v) { prefs.edit().putString("actPendiente", v).commit() }
+
     /** Clave para los celulares vinculados. Se crea la primera vez. */
     val clave: String
         get() = prefs.getString("clave", null) ?: cambiarClave()

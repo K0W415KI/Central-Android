@@ -103,13 +103,15 @@ function avisar(texto, ok = false) {
 async function cargar() {
   try {
     // Sólo la configuración de la Central: encender y ver el estado de cada PC es tarea de WOL y del Monitor.
-    const [info, config, cuenta] = await Promise.all([
+    const [info, config, cuenta, act] = await Promise.all([
       api("GET", "/api/v1/admin/central"), api("GET", "/api/v1/admin/equipos"), api("GET", "/api/v1/admin/usuario"),
+      api("GET", "/api/v1/admin/actualizacion"),
     ]);
     equipos = config.equipos;
     pintarInfo(info);
     pintarEquipos();
     pintarCuenta(cuenta);
+    pintarActualizacion(act);
   } catch (e) {
     if (e.estado !== 401 && e.estado !== 403) avisar(`No se pudo actualizar: ${e.message}`);
   }
@@ -287,6 +289,39 @@ async function cambiarClaveCelulares() {
   } catch (err) { avisar(`No se pudo cambiar la clave: ${err.message}`); }
 }
 
+// ---------- Actualizaciones ----------
+
+function pintarActualizacion(a) {
+  $("act-texto").textContent = a.disponible
+    ? `Versión ${a.actual} · hay una nueva: ${a.disponible}`
+    : `Versión ${a.actual} · al día` + (a.ultimaRevision ? ` (revisado ${fecha(a.ultimaRevision)})` : "");
+  $("act-estado").textContent = a.enCurso ? "Actualizando…" : (a.estado || "");
+  $("act-sola").checked = !!a.automatica;
+  $("act-instalar").hidden = !a.disponible || a.enCurso;
+  $("act-buscar").disabled = a.enCurso;
+}
+
+async function buscarActualizacion() {
+  $("act-buscar").disabled = true;
+  try { pintarActualizacion(await api("POST", "/api/v1/admin/actualizacion/buscar")); }
+  catch (e) { avisar(`No se pudo buscar: ${e.message}`); }
+  finally { $("act-buscar").disabled = false; }
+}
+
+async function instalarActualizacion() {
+  if (!confirm("¿Actualizar la Central ahora? Se reinicia sola y deja de atender unos segundos.")) return;
+  try {
+    pintarActualizacion(await api("POST", "/api/v1/admin/actualizacion/instalar"));
+    avisar("Actualizando: la Central se reinicia sola en un momento.", true);
+    setTimeout(cargar, 30000);
+  } catch (e) { avisar(`No se pudo actualizar: ${e.message}`); }
+}
+
+async function cambiarAutomatica() {
+  try { pintarActualizacion(await api("PUT", "/api/v1/admin/actualizacion", { automatica: $("act-sola").checked })); }
+  catch (e) { avisar(`No se pudo cambiar: ${e.message}`); }
+}
+
 // ---------- Cuenta ----------
 
 let usuarioActual = null;
@@ -374,6 +409,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("cancelar-contrasena").addEventListener("click", () => $("dialogo-contrasena").close());
   $("cerrar-sesion").addEventListener("click", () => salir());
+  $("act-buscar").addEventListener("click", buscarActualizacion);
+  $("act-instalar").addEventListener("click", instalarActualizacion);
+  $("act-sola").addEventListener("change", cambiarAutomatica);
   $("salir").addEventListener("click", () => salir());
   $("actualizar").addEventListener("click", cargar);
   $("nuevo").addEventListener("click", () => abrirEquipo(null));

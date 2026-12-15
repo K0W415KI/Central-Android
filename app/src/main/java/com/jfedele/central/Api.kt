@@ -25,6 +25,13 @@ interface Datos {
     fun qrPng(texto: String): ByteArray
     /** Usuario y contraseña del panel. */
     val cuenta: Cuenta
+    /** Estado de las actualizaciones: actual, disponible, automática, última revisión, estado, en curso. */
+    fun actualizacion(): JSONObject
+    /** Consulta GitHub ahora y devuelve el estado. */
+    suspend fun buscarActualizacion(): JSONObject
+    /** Arranca la descarga e instalación en segundo plano (la Central se reinicia sola al terminar). */
+    fun instalarActualizacion()
+    fun actualizarSola(si: Boolean)
 }
 
 /**
@@ -44,6 +51,10 @@ interface Datos {
  *  - `GET    /api/v1/admin/usuario`          usuario del panel.
  *  - `POST   /api/v1/admin/usuario`          crea o cambia usuario y contraseña (desde una sesión pide `actual`).
  *  - `DELETE /api/v1/admin/sesion`           cierra la sesión del panel con la que se hizo el pedido.
+ *  - `GET    /api/v1/admin/actualizacion`    versión actual y disponible, si se actualiza sola, estado.
+ *  - `PUT    /api/v1/admin/actualizacion`    `{automatica: true|false}`.
+ *  - `POST   /api/v1/admin/actualizacion/buscar`    consulta GitHub ahora.
+ *  - `POST   /api/v1/admin/actualizacion/instalar`  baja, verifica la firma e instala (202; se reinicia sola).
  * Sin credencial (ver [publico]):
  *  - `GET    /api/v1/sesion`                 si ya hay usuario creado.
  *  - `POST   /api/v1/sesion`                 `{usuario, contrasena, recordar}` → `{token, vence}`.
@@ -84,7 +95,21 @@ class Api(
         }
     }
 
-    private fun admin(p: Peticion, seg: List<String>): Respuesta = when {
+    private suspend fun admin(p: Peticion, seg: List<String>): Respuesta = when {
+        seg == listOf("actualizacion") -> when (p.metodo) {
+            "GET" -> Respuesta(200, datos.actualizacion())
+            "PUT" -> {
+                val o = p.json()
+                if (o == null || !o.has("automatica")) invalido("falta «automatica»")
+                else { datos.actualizarSola(o.optBoolean("automatica")); Respuesta(200, datos.actualizacion()) }
+            }
+            else -> Respuesta.error(405, "metodo")
+        }
+        seg == listOf("actualizacion", "buscar") ->
+            if (p.metodo != "POST") Respuesta.error(405, "metodo") else Respuesta(200, datos.buscarActualizacion())
+        seg == listOf("actualizacion", "instalar") ->
+            if (p.metodo != "POST") Respuesta.error(405, "metodo")
+            else { datos.instalarActualizacion(); Respuesta(202, datos.actualizacion()) }
         seg == listOf("central") -> soloGet(p) { Respuesta(200, datos.info()) }
         seg == listOf("equipos") -> when (p.metodo) {
             "GET" -> Respuesta(200, JSONObject().put("equipos", JSONArray(datos.equipos.map { configuracion(it) })))

@@ -33,6 +33,12 @@ class ApiTest {
             override var contrasena: String? = null
             override var sesiones: String? = null
         }, iteraciones = 1_000)
+        var sola = true
+        var instalando = 0
+        override fun actualizacion() = JSONObject().put("actual", "1.1").put("automatica", sola).put("disponible", JSONObject.NULL)
+        override suspend fun buscarActualizacion() = actualizacion()
+        override fun instalarActualizacion() { instalando++ }
+        override fun actualizarSola(si: Boolean) { sola = si }
     }
 
     private val datos = Memoria(listOf(conMonitor, sinMonitor, sinIp))
@@ -198,5 +204,19 @@ class ApiTest {
         assertEquals(200, pedir(a, "/api/v1/admin/equipos", rol = Rol.PANEL).codigo)
         assertEquals(403, pedir(a, "/api/v1/admin/usuario", rol = Rol.CELULAR).codigo)
         assertEquals(403, pedir(a, "/api/v1/admin/usuario", "POST", Rol.CELULAR, """{"usuario":"x","contrasena":"una-clave-larga"}""").codigo)
+    }
+
+    // ---- Actualizaciones ----
+
+    @Test fun actualizacionesSoloDesdeLaAdministracion() {
+        val a = api()
+        assertEquals(403, pedir(a, "/api/v1/admin/actualizacion/instalar", "POST").codigo)
+        assertEquals(0, datos.instalando)
+        assertEquals("1.1", pedir(a, "/api/v1/admin/actualizacion", rol = Rol.PANEL).cuerpo.getString("actual"))
+        assertEquals(202, pedir(a, "/api/v1/admin/actualizacion/instalar", "POST", Rol.PANEL).codigo)
+        assertEquals(1, datos.instalando)
+        assertEquals(400, pedir(a, "/api/v1/admin/actualizacion", "PUT", Rol.PANEL, "{}").codigo)
+        assertFalse(pedir(a, "/api/v1/admin/actualizacion", "PUT", Rol.PANEL, """{"automatica":false}""").cuerpo.getBoolean("automatica"))
+        assertFalse(datos.sola)
     }
 }

@@ -21,8 +21,9 @@ android {
         applicationId = "com.jfedele.central"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // Se pueden pisar para compilar una versión de prueba (por ejemplo, más vieja, para probar que se actualiza sola).
+        versionCode = (findProperty("centralVersionCode") as String?)?.toInt() ?: 3
+        versionName = (findProperty("centralVersionName") as String?) ?: "1.1"
     }
 
     signingConfigs {
