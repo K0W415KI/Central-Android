@@ -26,7 +26,7 @@ class ApiCamarasTest {
         api.atender(Peticion(metodo, ruta, InetAddress.getLoopbackAddress(), rol, cuerpo), seg)
     }
 
-    private val alta = """{"id":"cam-1","nombre":"Frente","host":"192.168.0.80"}"""
+    private val alta = """{"id":"cam-1","nombre":"Frente","host":"192.168.0.70"}"""
 
     @Test
     fun `alta solo con administracion y solo IP de casa`() {
@@ -35,6 +35,10 @@ class ApiCamarasTest {
         assertEquals(200, pedir("/api/v1/admin/camaras", "POST", Rol.PANEL, alta)!!.codigo) // mismo id: cambio
         val afuera = """{"id":"x","nombre":"X","host":"8.8.8.8"}"""
         assertEquals(400, pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, afuera)!!.codigo)
+        for (id in listOf("encontradas", "buscar")) {
+            val reservado = """{"id":"$id","nombre":"X","host":"192.168.0.71"}"""
+            assertEquals(400, pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, reservado)!!.codigo)
+        }
         assertEquals(1, guarda.camaras.size)
         assertEquals(554, guarda.camaras[0].puertoRtsp)
     }
@@ -72,7 +76,7 @@ class ApiCamarasTest {
 
     @Test
     fun `validacion de IP de casa`() {
-        assertTrue(CamaraCentral.ipDeCasa("192.168.0.80"))
+        assertTrue(CamaraCentral.ipDeCasa("192.168.0.70"))
         assertTrue(CamaraCentral.ipDeCasa("10.1.2.3"))
         assertTrue(CamaraCentral.ipDeCasa("172.20.0.1"))
         assertFalse(CamaraCentral.ipDeCasa("172.32.0.1"))
@@ -84,20 +88,20 @@ class ApiCamarasTest {
 
     @Test
     fun `las credenciales se guardan y solo las recibe un dispositivo vinculado`() {
-        val conClave = """{"id":"cam-1","nombre":"Frente","host":"192.168.0.80","usuario":"admin","contrasena":"secreta-123"}"""
+        val conClave = """{"id":"cam-1","nombre":"Frente","host":"192.168.0.70","usuario":"admin","contrasena":"secreta-123"}"""
         assertEquals(201, pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, conClave)!!.codigo)
         // La administración nunca ve la contraseña.
         val admin = pedir("/api/v1/admin/camaras", rol = Rol.PANEL)!!.cuerpo.toString()
         assertFalse(admin.contains("secreta-123"))
         assertTrue(admin.contains("\"tieneContrasena\":true"))
         // Editar sin contraseña conserva la que estaba.
-        pedir("/api/v1/admin/camaras", "POST", Rol.PANEL, """{"id":"cam-1","nombre":"Frente nuevo","host":"192.168.0.80"}""")
+        pedir("/api/v1/admin/camaras", "POST", Rol.PANEL, """{"id":"cam-1","nombre":"Frente nuevo","host":"192.168.0.70"}""")
         assertEquals("secreta-123", guarda.camaras[0].contrasena)
         assertEquals("admin", guarda.camaras[0].usuario)
         // La clave vieja del QR ve sólo la lista; un dispositivo vinculado, la cámara completa.
         assertFalse(pedir("/api/v1/camaras", rol = Rol.CELULAR)!!.cuerpo.toString().contains("secreta-123"))
         val c = pedir("/api/v1/camaras", rol = Rol.DISPOSITIVO)!!.cuerpo.getJSONArray("camaras").getJSONObject(0)
         assertEquals("secreta-123", c.getString("contrasena"))
-        assertEquals("192.168.0.80", c.getString("host"))
+        assertEquals("192.168.0.70", c.getString("host"))
     }
 }

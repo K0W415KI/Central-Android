@@ -34,7 +34,7 @@ data class Publicada(val version: String, val apk: String, val tamano: Long)
  * y figura como su propio instalador). Después de instalarse, Android la relanza ([Arranque], MY_PACKAGE_REPLACED).
  */
 object Actualizador {
-    private const val ULTIMA = "https://api.github.com/repos/K0W415KI/Central-Android/releases/latest"
+    private const val ULTIMA = "https://api.github.com/repos/K0W415KI/Umbral-Central/releases/latest"
     private val enCurso = Mutex()
     private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

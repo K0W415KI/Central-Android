@@ -19,33 +19,33 @@ class CuentaTest {
 
     @Test fun creaYEntra() {
         assertFalse(c.hayUsuario)
-        assertTrue(c.crear("jonatan", "una-clave-larga").isSuccess)
+        assertTrue(c.crear("ana", "una-clave-larga").isSuccess)
         assertTrue(c.hayUsuario)
         assertFalse(g.contrasena!!.contains("una-clave-larga"))   // nunca en texto plano
         assertTrue(g.contrasena!!.startsWith("pbkdf2$1000$"))
-        val s = c.entrar("jonatan", "una-clave-larga", recordar = false)!!
+        val s = c.entrar("ana", "una-clave-larga", recordar = false)!!
         assertTrue(c.valida(s.token))
         assertFalse(g.sesiones!!.contains(s.token))                // se guarda sólo el hash del token
     }
 
     @Test fun rechazaDatosErroneos() {
-        c.crear("jonatan", "una-clave-larga")
-        assertNull(c.entrar("jonatan", "otra-clave-larga", false))
+        c.crear("ana", "una-clave-larga")
+        assertNull(c.entrar("ana", "otra-clave-larga", false))
         assertNull(c.entrar("otro", "una-clave-larga", false))
         assertFalse(c.valida("token-inventado"))
     }
 
     @Test fun validaElUsuarioYLaContrasena() {
         assertTrue(c.crear("ab", "una-clave-larga").isFailure)
-        assertTrue(c.crear("jonatan fedele", "una-clave-larga").isFailure)
-        assertTrue(c.crear("jonatan", "corta").isFailure)
+        assertTrue(c.crear("ana gomez", "una-clave-larga").isFailure)
+        assertTrue(c.crear("ana", "corta").isFailure)
         assertFalse(c.hayUsuario)
     }
 
     @Test fun lasSesionesVencen() {
-        c.crear("jonatan", "una-clave-larga")
-        val corta = c.entrar("jonatan", "una-clave-larga", recordar = false)!!
-        val larga = c.entrar("jonatan", "una-clave-larga", recordar = true)!!
+        c.crear("ana", "una-clave-larga")
+        val corta = c.entrar("ana", "una-clave-larga", recordar = false)!!
+        val larga = c.entrar("ana", "una-clave-larga", recordar = true)!!
         ahora += 13 * 3_600_000L
         assertFalse(c.valida(corta.token))
         assertTrue(c.valida(larga.token))
@@ -54,16 +54,16 @@ class CuentaTest {
     }
 
     @Test fun salirYCambiarContrasenaCierranSesiones() {
-        c.crear("jonatan", "una-clave-larga")
-        val a = c.entrar("jonatan", "una-clave-larga", false)!!
-        val b = c.entrar("jonatan", "una-clave-larga", false)!!
+        c.crear("ana", "una-clave-larga")
+        val a = c.entrar("ana", "una-clave-larga", false)!!
+        val b = c.entrar("ana", "una-clave-larga", false)!!
         c.salir(a.token)
         assertFalse(c.valida(a.token))
         assertTrue(c.valida(b.token))
         assertTrue(c.contrasenaCorrecta("una-clave-larga"))
-        c.crear("jonatan", "otra-clave-larga")
+        c.crear("ana", "otra-clave-larga")
         assertFalse(c.valida(b.token))
-        assertNull(c.entrar("jonatan", "una-clave-larga", false))
-        assertNotNull(c.entrar("jonatan", "otra-clave-larga", false))
+        assertNull(c.entrar("ana", "una-clave-larga", false))
+        assertNotNull(c.entrar("ana", "otra-clave-larga", false))
     }
 }

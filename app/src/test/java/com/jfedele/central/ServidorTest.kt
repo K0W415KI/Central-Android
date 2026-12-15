@@ -101,15 +101,15 @@ class ServidorTest {
 
     @Test fun soloRedDeCasaYTailscale() {
         fun ip(s: String) = InetAddress.getByName(s)
-        listOf("127.0.0.1", "192.168.0.4", "10.0.0.8", "172.20.1.1", "100.101.7.3", "100.64.0.1", "fe80::1", "fd7a:115c:a1e0::1")
+        listOf("127.0.0.1", "192.168.0.50", "10.0.0.8", "172.20.1.1", "100.101.7.3", "100.64.0.1", "fe80::1", "fd7a:115c:a1e0::1")
             .forEach { assertTrue(it, Red.permitida(ip(it))) }
         listOf("8.8.8.8", "181.46.164.65", "100.63.255.255", "100.128.0.1", "2800:810::1")
             .forEach { assertFalse(it, Red.permitida(ip(it))) }
     }
 
     @Test fun hostYOrigenPropiosSolamente() {
-        fun ok(h: String) = Red.hostPermitido(h) { listOf("192.168.0.81", "100.82.129.79", "fd7a:115c:a1e0::1") }
-        listOf("192.168.0.81:47812", "100.82.129.79:47812", "127.0.0.1:47812", "central:47812", "sm-a055m.tail1234.ts.net:47812", "[fd7a:115c:a1e0::1]:47812")
+        fun ok(h: String) = Red.hostPermitido(h) { listOf("192.168.0.60", "100.64.0.10", "fd7a:115c:a1e0::1") }
+        listOf("192.168.0.60:47812", "100.64.0.10:47812", "127.0.0.1:47812", "central:47812", "sm-a055m.tail1234.ts.net:47812", "[fd7a:115c:a1e0::1]:47812")
             .forEach { assertTrue(it, ok(it)) }
         listOf("malo.com", "malo.com:47812", "192.168.0.99:47812", "", "central.malo.com")
             .forEach { assertFalse(it, ok(it)) }

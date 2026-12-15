@@ -10,13 +10,13 @@ import java.net.InetAddress
 class EquiposTest {
     @Test fun leeElCodigoDelMonitor() {
         val v = VinculoMonitor.parse(
-            "wolmon://vincular?v=1&n=DESKTOP-65278U8&h=192.168.0.4%2C100.101.7.3&p=47811&k=Qk1tY3J0eV9jbGF2ZV9kZV9wcnVlYmFfMTIz&m=94-de-80-6b-62-9d"
+            "wolmon://vincular?v=1&n=PC-ESCRITORIO&h=192.168.0.50%2C100.101.7.3&p=47811&k=Qk1tY3J0eV9jbGF2ZV9kZV9wcnVlYmFfMTIz&m=02-1a-2b-3c-4d-5e"
         )!!
         val e = v.comoEquipo()!!
-        assertEquals("DESKTOP-65278U8", e.nombre)
-        assertEquals("94:DE:80:6B:62:9D", e.mac)
-        assertEquals("192.168.0.4", e.ip)                       // la de casa, no la de Tailscale
-        assertEquals(listOf("192.168.0.4", "100.101.7.3"), e.monitor!!.hosts)
+        assertEquals("PC-ESCRITORIO", e.nombre)
+        assertEquals("02:1A:2B:3C:4D:5E", e.mac)
+        assertEquals("192.168.0.50", e.ip)                       // la de casa, no la de Tailscale
+        assertEquals(listOf("192.168.0.50", "100.101.7.3"), e.monitor!!.hosts)
     }
 
     @Test fun rechazaOtrosCodigos() {
@@ -31,7 +31,7 @@ class EquiposTest {
 
     @Test fun equiposIdaYVuelta() {
         val l = listOf(
-            Equipo(nombre = "PC", mac = "94:DE:80:6B:62:9D", ip = "192.168.0.4", monitor = MonitorLink(listOf("192.168.0.4"), 47811, "k".repeat(20))),
+            Equipo(nombre = "PC", mac = "02:1A:2B:3C:4D:5E", ip = "192.168.0.50", monitor = MonitorLink(listOf("192.168.0.50"), 47811, "k".repeat(20))),
             Equipo(nombre = "NB", mac = "A4:BB:6D:12:90:EE", puerto = 22),
         )
         assertEquals(l, Equipo.listaDesdeJson(Equipo.listaAJson(l)))
@@ -44,9 +44,9 @@ class EquiposTest {
 
     @Test fun broadcastYMagicPacket() {
         assertEquals("192.168.0.255", Red.calcularBroadcast(InetAddress.getByName("192.168.0.30").address, 24).hostAddress)
-        val p = Red.magicPacket(Red.bytesMac("94:DE:80:6B:62:9D"))
+        val p = Red.magicPacket(Red.bytesMac("02:1A:2B:3C:4D:5E"))
         assertEquals(102, p.size)
-        assertEquals(0x94.toByte(), p[6])
-        assertEquals(0x9D.toByte(), p[101])
+        assertEquals(0x02.toByte(), p[6])
+        assertEquals(0x5E.toByte(), p[101])
     }
 }
