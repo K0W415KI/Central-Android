@@ -35,6 +35,10 @@ class ApiCamarasTest {
         assertEquals(200, pedir("/api/v1/admin/camaras", "POST", Rol.PANEL, alta)!!.codigo) // mismo id: cambio
         val afuera = """{"id":"x","nombre":"X","host":"8.8.8.8"}"""
         assertEquals(400, pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, afuera)!!.codigo)
+        for (id in listOf("encontradas", "buscar")) {
+            val reservado = """{"id":"$id","nombre":"X","host":"192.168.0.71"}"""
+            assertEquals(400, pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, reservado)!!.codigo)
+        }
         assertEquals(1, guarda.camaras.size)
         assertEquals(554, guarda.camaras[0].puertoRtsp)
     }

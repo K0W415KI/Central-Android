@@ -35,6 +35,8 @@ data class CamaraCentral(
 
     companion object {
         private val ID = Regex("^[A-Za-z0-9-]{1,64}$")
+        /** Rutas de `/api/v1/admin/camaras/…` que no pueden ser el id de una cámara. */
+        val RESERVADOS = setOf("encontradas", "buscar")
         private val IPV4 = Regex("""^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$""")
 
         /** Sólo IPv4 privadas (10/8, 172.16/12, 192.168/16): nada que salga de casa. */
@@ -49,6 +51,7 @@ data class CamaraCentral(
         fun leer(o: JSONObject, previa: CamaraCentral? = null): Result<CamaraCentral> = runCatching {
             val id = o.optString("id").trim()
             require(ID.matches(id)) { "el id no es válido" }
+            require(id !in RESERVADOS) { "«$id» está reservado: elegí otro id" }
             val nombre = o.optString("nombre").trim()
             require(nombre.isNotEmpty() && nombre.length <= 60) { "el nombre es obligatorio (hasta 60 letras)" }
             val host = o.optString("host").trim()
