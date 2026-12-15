@@ -34,7 +34,25 @@ data class Publicada(val version: String, val apk: String, val tamano: Long)
  * y figura como su propio instalador). Después de instalarse, Android la relanza ([Arranque], MY_PACKAGE_REPLACED).
  */
 object Actualizador {
-    private const val ULTIMA = "https://api.github.com/repos/K0W415KI/Umbral-Central/releases/latest"
+    private const val REPO = "K0W415KI/Umbral-Central"
+    private const val ULTIMA = "https://api.github.com/repos/$REPO/releases/latest"
+    /** Página web del último release: redirige a `…/releases/tag/vX.Y.Z` y no cuenta para el límite de la API. */
+    private const val WEB_ULTIMA = "https://github.com/$REPO/releases/latest"
+
+    /** Nombre del APK en cada release (así se publican desde la 1.6.1). */
+    fun nombreApk(version: String) = "Umbral-Central-$version.apk"
+
+    /** Versión a partir de la redirección de la página web (`Location: …/releases/tag/v1.6.2`). */
+    fun versionDeRedireccion(location: String?): String? {
+        val tag = location?.substringAfter("/releases/tag/", "")?.substringBefore('?')?.substringBefore('#').orEmpty()
+        val v = java.net.URLDecoder.decode(tag, "UTF-8").trim().removePrefix("v").removePrefix("V")
+        return v.takeIf { it.isNotEmpty() && it.first().isDigit() && it.all { c -> c.isDigit() || c == '.' } }
+    }
+
+    /** Lo publicado armado desde la página web: sin tamaño (se verifica igual la firma del APK). */
+    fun desdeWeb(location: String?): Publicada? = versionDeRedireccion(location)?.let { v ->
+        Publicada(v, "https://github.com/$REPO/releases/download/v$v/${nombreApk(v)}", 0L)
+    }
     private val enCurso = Mutex()
     private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -68,7 +86,10 @@ object Actualizador {
     fun versionActual(ctx: Context): String =
         runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "0"
 
-    /** Consulta GitHub y anota lo disponible. Nunca tira excepción. */
+    /**
+     * Consulta GitHub y anota lo disponible. Primero la API; si no contesta 200 (403/429 cuando la casa agotó las 60
+     * consultas por hora sin autenticar), la página web, que no tiene ese límite. Nunca tira excepción.
+     */
     suspend fun buscar(ctx: Context): Publicada? = withContext(Dispatchers.IO) {
         val a = Almacen(ctx)
         val p = runCatching {
@@ -77,6 +98,14 @@ object Actualizador {
                 c.connectTimeout = 10_000; c.readTimeout = 15_000
                 c.setRequestProperty("Accept", "application/vnd.github+json")
                 if (c.responseCode == 200) parsear(c.inputStream.bufferedReader().use { it.readText() }) else null
+            } finally { c.disconnect() }
+        }.getOrNull() ?: runCatching {
+            val c = URL(WEB_ULTIMA).openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 10_000; c.readTimeout = 15_000
+                c.instanceFollowRedirects = false
+                c.requestMethod = "HEAD"
+                if (c.responseCode in 300..399) desdeWeb(c.getHeaderField("Location")) else null
             } finally { c.disconnect() }
         }.getOrNull()
         a.actRevision = System.currentTimeMillis()
