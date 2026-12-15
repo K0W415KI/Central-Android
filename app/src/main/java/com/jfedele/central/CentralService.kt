@@ -61,6 +61,7 @@ class CentralService : Service() {
         iniciarServidor()
         Vigia.programar(this)
         Actualizador.programar(this)
+        BusquedaDiaria.programar(this)
     }
 
     private val accesos = ArrayDeque<JSONObject>()
@@ -102,7 +103,7 @@ class CentralService : Service() {
                 .put("pasarela", almacen.puerto + 1)
         }
         val almacenCamaras = AlmacenCamaras(this)
-        val api = Api(datos, acciones, version, ApiCamaras(almacenCamaras, { almacen.puerto + 1 }))
+        val api = Api(datos, acciones, version, ApiCamaras(almacenCamaras, { almacen.puerto + 1 }, Descubrimiento.buscador(this)))
         val porClave = Servidor.porClaves { mapOf(Rol.ADMIN to almacen.claveAdmin, Rol.CELULAR to almacen.clave) }
         // Clave fija (QR) o clave propia de un dispositivo vinculado solo.
         val porClaveODispositivo: (String) -> Rol? = { c -> porClave(c) ?: Rol.DISPOSITIVO.takeIf { datos.dispositivos.validar(c) != null } }
