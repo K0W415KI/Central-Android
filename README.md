@@ -67,6 +67,19 @@ Con una sesión del panel o la clave del QR (los celulares vinculados reciben 40
 | DELETE | `/api/v1/admin/sesion` | Cerrar la sesión |
 | GET · POST | `/api/v1/sesion` (sin credencial) | Si hay usuario; entrar con `{usuario, contrasena, recordar}` |
 
+### Cámaras (pasarela de video)
+
+La Central deja ver desde afuera las cámaras de la casa que se le dieron de alta (la app **Cámaras** lo hace al vincularse con el QR de administración). Sólo IPv4 de la red de casa; nunca reenvía a otro lado.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/v1/camaras` | Cámaras (id y nombre) y puerto de la pasarela |
+| POST | `/api/v1/camaras/{id}/onvif/{servicio}` | Reenvía el sobre SOAP (PTZ) a la cámara; servicios `device_service`, `media_service`, `ptz_service` |
+| GET · POST | `/api/v1/admin/camaras` | Lista completa · alta o cambio por id `{id, nombre, host, puertoRtsp?, puertoOnvif?}` |
+| DELETE | `/api/v1/admin/camaras/{id}` | Baja |
+
+**Pasarela** (puerto de la API + 1, `47813`): el celular abre TCP y manda `CAMARA/1 <id> <clave>\r\n`; con red de casa o Tailscale, clave válida y cámara dada de alta, la Central conecta a su RTSP, responde `OK` y copia bytes en los dos sentidos sin mirarlos (la contraseña de la cámara viaja dentro del RTSP, la Central no la conoce). Mismo bloqueo por intentos que la API, hasta 6 streams a la vez, y cada conexión queda en los accesos.
+
 Las páginas del panel (`/`, `/panel.css`, `/panel.js`) se entregan sin clave porque no traen datos, con una política de contenido estricta (sin código en línea).
 
 ## Compilar

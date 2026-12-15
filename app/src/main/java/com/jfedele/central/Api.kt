@@ -63,10 +63,13 @@ class Api(
     private val datos: Datos,
     private val acciones: Acciones,
     private val version: String,
+    /** Rutas de cámaras (`/api/v1/camaras…` y `/api/v1/admin/camaras…`); ver [ApiCamaras]. */
+    private val camaras: ApiCamaras? = null,
 ) {
     suspend fun atender(p: Peticion): Respuesta {
         val seg = p.ruta.trim('/').split('/')
         if (seg.size < 3 || seg[0] != "api" || seg[1] != "v1") return Respuesta.error(404, "no_existe")
+        camaras?.atender(p, seg)?.let { return it }
         if (seg[2] == "admin") {
             if (!p.rol.administra) return Respuesta.error(403, "solo_administracion")
             return admin(p, seg.drop(3))
