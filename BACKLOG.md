@@ -19,7 +19,26 @@ Hecho hasta la 1.3.0 (2026-12-14): servidor con clave y bloqueo por intentos, en
 - ⬜ **Tailnet:** revisar en login.tailscale.com/admin qué equipos hay. Hoy cualquier equipo del tailnet puede vincularse solo (se puede revocar desde el panel).
 - ⬜ **MagicDNS:** confirmar si está activo y con qué nombre figura el A05. Hoy las apps llegan por el anuncio NSD y por la IP de Tailscale.
 
-## Ideas (no pedidas todavía)
-- ⬜ Últimos accesos persistentes: hoy son los últimos 30 en memoria y se pierden al reiniciar el servicio.
-- ⬜ Etapa 2 del plan original: **router** (quién está en casa, con el script del proyecto de seguridad) y **luces Tuya** (control local), siempre como reenvío desde la Central.
-- ⬜ Avisos al celular (PC encendida, incidentes del Monitor) sin depender de una nube.
+## Ideas (no empezadas)
+
+Todas respetan la regla: la Central sólo centraliza y reenvía; cada tarea queda en su sistema. Orden sugerido: 1 → 2 → 3.
+
+### 1. ⬜ Avisos al celular, sin nube
+- **Qué:** notificaciones en el celular cuando pasa algo: la PC se encendió, el Monitor abrió un incidente crítico (temperatura, disco lleno), la Central está desenchufada o caliente, apareció un equipo nuevo en el Wi-Fi (si está la idea 2).
+- **Cómo:** WOL le consulta a la Central cada cierto tiempo (WorkManager) un resumen de novedades y muestra la notificación. La Central junta lo del Monitor, lo propio y, si existe, lo del router.
+- **Límite:** Android permite consultas en segundo plano como mucho cada 15 min, así que el aviso puede demorar. Para avisos instantáneos haría falta push (Firebase u otra nube), que rompe «todo en casa»; por eso la versión sin nube.
+- Relacionado: «Avisos en el celular» del backlog de WOL-Android.
+
+### 2. ⬜ Router: quién está en casa (sólo lectura)
+- **Qué:** ver desde WOL qué equipos están conectados al Wi-Fi ahora: si están los celulares de la familia, si la PC está prendida aunque el Monitor esté cerrado, si apareció un equipo desconocido.
+- **Cómo:** la Central consulta la lista de clientes del Sagemcom (API XMO, como `scripts/router_sagemcom.py hosts` del proyecto de seguridad) y se la pasa a WOL. El usuario y la contraseña del router quedan en la Central (almacenamiento protegido por dispositivo) y nunca van al celular.
+- **Límite:** sólo lectura. Cambiar cosas del router desde afuera (bloquear equipos, abrir puertos) queda afuera salvo decisión explícita.
+
+### 3. ⬜ Luces y enchufes Tuya (control local)
+- **Qué:** prender y apagar desde WOL las luces del frente y los enchufes que hoy se manejan con Smart Life.
+- **Cómo:** las teclas Tuya aceptan órdenes por la red de casa con una clave por dispositivo (`localKey`, protocolo 3.4/3.5). Se sacan una vez con la cuenta de Tuya; la Central las guarda y reenvía «prender/apagar». Desde afuera, por Tailscale como el resto.
+- **Ventaja:** anda aunque la nube de Tuya o internet estén caídos (estando en casa), y todo queda en una sola app. Con un enchufe Tuya en la PC, sería un plan B para encenderla si falla el Wake on LAN (con «AC BACK: Always On» en el BIOS).
+- **Límite:** Smart Life ya lo hace por la nube; la ganancia es depender menos de ella. Las claves cambian si se vuelve a emparejar un dispositivo.
+
+### Menor
+- ⬜ **Últimos accesos persistentes:** hoy son los últimos 30 en memoria y se pierden al reiniciar el servicio. Guardarlos ayudaría a investigar fallas como la del 2026-12-14 20:37.
