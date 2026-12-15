@@ -61,6 +61,12 @@ interface Datos {
  *  - `POST   /api/v1/admin/actualizacion/instalar`  baja, verifica la firma e instala (202; se reinicia sola).
  *  - `GET    /api/v1/admin/dispositivos`     celulares y apps vinculados solos (sin sus claves).
  *  - `DELETE /api/v1/admin/dispositivos/{id}` revoca uno: su clave deja de valer.
+ * Grupo de la casa (miembros = dispositivos vinculados; también la administración):
+ *  - `GET    /api/v1/grupo`                  `{yo, administro, miembros: [{id, nombre, modelo, admin, lugar, ultimo}]}`.
+ *  - `PUT    /api/v1/grupo/yo`               `{nombre}`: el miembro cambia su propio nombre.
+ *  - `PUT    /api/v1/grupo/{id}`             `{nombre?, admin?}` (sólo administradores).
+ *  - `DELETE /api/v1/grupo/{id}`             lo saca de la casa (sólo administradores).
+ * Los miembros administradores pueden todo lo de `/api/v1/admin`. La app informa dónde está con `X-Central-Lugar`.
  * Sin credencial (ver [publico]):
  *  - `GET    /api/v1/sesion`                 si ya hay usuario creado.
  *  - `POST   /api/v1/sesion`                 `{usuario, contrasena, recordar}` → `{token, vence}`.
@@ -73,14 +79,16 @@ class Api(
     /** Rutas de cámaras (`/api/v1/camaras…` y `/api/v1/admin/camaras…`); ver [ApiCamaras]. */
     private val camaras: ApiCamaras? = null,
 ) {
-    suspend fun atender(p: Peticion): Respuesta {
+    suspend fun atender(pedido: Peticion): Respuesta {
+        val p = if (pedido.rol == Rol.DISPOSITIVO) pedido.conMiembro(presencia(pedido)) else pedido
         val seg = p.ruta.trim('/').split('/')
         if (seg.size < 3 || seg[0] != "api" || seg[1] != "v1") return Respuesta.error(404, "no_existe")
         camaras?.atender(p, seg)?.let { return it }
         if (seg[2] == "admin") {
-            if (!p.rol.administra) return Respuesta.error(403, "solo_administracion")
+            if (!p.administra) return Respuesta.error(403, "solo_administracion")
             return admin(p, seg.drop(3))
         }
+        if (seg[2] == "grupo") return grupo(p, seg.drop(3))
         return when {
             seg.size == 3 && seg[2] == "central" -> soloGet(p) {
                 Respuesta(200, JSONObject().put("nombre", "Central").put("version", version).put("equipos", datos.equipos.size))
@@ -103,6 +111,81 @@ class Api(
             }
             else -> Respuesta.error(404, "no_existe")
         }
+    }
+
+    /**
+     * Quién es y dónde está el miembro que hizo el pedido. El lugar lo dice la app con `X-Central-Lugar: casa|afuera`
+     * (ella sabe si está en el Wi-Fi de casa). Sin la cabecera, un pedido por la red local cuenta como «en casa»; uno
+     * por Tailscale no dice nada, porque un celular con Tailscale prendido también lo usa estando en casa.
+     */
+    private fun presencia(p: Peticion): Dispositivo? {
+        val d = p.credencial?.let { datos.dispositivos.validar(it) } ?: return null
+        val dicho = p.cabeceras["x-central-lugar"]?.trim()?.lowercase()
+        val lugar = when {
+            dicho == Dispositivo.CASA || dicho == Dispositivo.AFUERA -> dicho
+            !Red.esTailscale(p.ip.hostAddress ?: "") -> Dispositivo.CASA
+            else -> null
+        }
+        return datos.dispositivos.presente(d.id, lugar) ?: d
+    }
+
+    /**
+     * El grupo de la casa. Cualquier miembro (o la administración) ve la lista; cada miembro cambia su propio nombre;
+     * un administrador renombra, nombra o quita administradores y saca miembros.
+     */
+    private fun grupo(p: Peticion, seg: List<String>): Respuesta {
+        val yo = p.miembro
+        if (yo == null && !p.administra) return Respuesta.error(403, "solo_miembros")
+        return when {
+            seg.isEmpty() -> soloGet(p) {
+                Respuesta(
+                    200,
+                    JSONObject().put("yo", yo?.id ?: JSONObject.NULL).put("administro", p.administra)
+                        .put("miembros", JSONArray(datos.dispositivos.lista().map { it.publico() })),
+                )
+            }
+            seg == listOf("yo") -> {
+                if (p.metodo != "PUT") return Respuesta.error(405, "metodo")
+                if (yo == null) return Respuesta.error(403, "solo_miembros")
+                val o = p.json() ?: return invalido("el cuerpo no es JSON")
+                if (!o.has("nombre")) return invalido("falta «nombre»")
+                resultado(datos.dispositivos.cambiar(yo.id, nombre = o.optString("nombre")))
+            }
+            seg.size == 1 -> {
+                if (!p.administra) return Respuesta.error(403, "solo_administracion")
+                when (p.metodo) {
+                    "PUT" -> {
+                        val o = p.json() ?: return invalido("el cuerpo no es JSON")
+                        val nombre = if (o.has("nombre")) o.optString("nombre") else null
+                        val admin = if (o.has("admin")) o.optBoolean("admin") else null
+                        resultado(datos.dispositivos.cambiar(seg[0], nombre, admin))
+                    }
+                    "DELETE" -> sacar(seg[0])
+                    else -> Respuesta.error(405, "metodo")
+                }
+            }
+            else -> Respuesta.error(404, "no_existe")
+        }
+    }
+
+    private fun resultado(r: Result<Dispositivo>): Respuesta = r.fold(
+        { Respuesta(200, it.publico()) },
+        { fallo(it) },
+    )
+
+    private fun sacar(id: String): Respuesta = datos.dispositivos.revocar(id).fold(
+        { Respuesta(200, JSONObject().put("revocado", true)) },
+        { fallo(it) },
+    )
+
+    private fun fallo(e: Throwable): Respuesta = when (e.message) {
+        Dispositivos.DESCONOCIDO -> Respuesta.error(404, Dispositivos.DESCONOCIDO)
+        Dispositivos.ULTIMO_ADMIN -> Respuesta(
+            409,
+            JSONObject().put("error", Dispositivos.ULTIMO_ADMIN)
+                .put("detalle", "la casa necesita al menos un administrador: nombrá a otro antes"),
+        )
+        else -> invalido(e.message ?: "pedido inválido")
     }
 
     private suspend fun admin(p: Peticion, seg: List<String>): Respuesta = when {
@@ -153,8 +236,7 @@ class Api(
         }
         seg.size == 2 && seg[0] == "dispositivos" ->
             if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
-            else if (datos.dispositivos.revocar(seg[1])) Respuesta(200, JSONObject().put("revocado", true))
-            else Respuesta.error(404, "dispositivo_desconocido")
+            else sacar(seg[1])
         seg == listOf("sesion") ->
             if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
             else {
@@ -204,7 +286,7 @@ class Api(
         val (d, clave) = datos.dispositivos.vincular(nombre, app)
         return Respuesta(
             201,
-            JSONObject().put("clave", clave).put("dispositivo", JSONObject().put("id", d.id).put("nombre", d.nombre))
+            JSONObject().put("clave", clave).put("dispositivo", JSONObject().put("id", d.id).put("nombre", d.nombre).put("admin", d.admin))
                 .put("central", datos.datosCentral()),
             contarIntento = true,
         )

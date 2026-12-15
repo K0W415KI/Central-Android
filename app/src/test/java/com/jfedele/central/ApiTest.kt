@@ -257,4 +257,80 @@ class ApiTest {
         assertNull(datos.dispositivos.validar(clave))
         assertEquals(404, pedir(a, "/api/v1/admin/dispositivos/$id", "DELETE", Rol.PANEL).codigo)
     }
+
+    // ---- Grupo de la casa ----
+
+    private fun miembro(a: Api, ruta: String, clave: String, metodo: String = "GET", cuerpo: String = "",
+                        ip: String = "100.64.0.20", cabeceras: Map<String, String> = emptyMap()) =
+        runBlocking { a.atender(Peticion(metodo, ruta, InetAddress.getByName(ip), Rol.DISPOSITIVO, cuerpo, clave, cabeceras)) }
+
+    @Test fun elPrimeroEsAdministradorYPuedeNombrarAOtros() {
+        val a = api()
+        val r1 = vincular(a, "100.64.0.20", mapOf("x-central-app" to "wol"))
+        assertTrue(r1.cuerpo.getJSONObject("dispositivo").getBoolean("admin"))
+        val admin = r1.cuerpo.getString("clave")
+        val r2 = vincular(a, "100.64.0.21", mapOf("x-central-app" to "wol"), """{"dispositivo":"moto g7"}""")
+        assertFalse(r2.cuerpo.getJSONObject("dispositivo").getBoolean("admin"))
+        val otro = r2.cuerpo.getString("clave")
+        val idOtro = r2.cuerpo.getJSONObject("dispositivo").getString("id")
+
+        // Todos ven a todos, sin claves ni hashes.
+        val g = miembro(a, "/api/v1/grupo", otro)
+        assertEquals(200, g.codigo)
+        assertEquals(idOtro, g.cuerpo.getString("yo"))
+        assertFalse(g.cuerpo.getBoolean("administro"))
+        assertEquals(2, g.cuerpo.getJSONArray("miembros").length())
+        assertFalse(g.cuerpo.toString().contains("hash"))
+
+        // Un miembro común no administra: ni la Central ni el grupo.
+        assertEquals(403, miembro(a, "/api/v1/admin/equipos", otro).codigo)
+        assertEquals(403, miembro(a, "/api/v1/grupo/$idOtro", otro, "PUT", """{"admin":true}""").codigo)
+        // El administrador sí, y puede nombrar a otro.
+        assertEquals(200, miembro(a, "/api/v1/admin/equipos", admin).codigo)
+        assertTrue(miembro(a, "/api/v1/grupo", admin).cuerpo.getBoolean("administro"))
+        assertTrue(miembro(a, "/api/v1/grupo/$idOtro", admin, "PUT", """{"admin":true,"nombre":"Ana"}""").cuerpo.getBoolean("admin"))
+        assertEquals(200, miembro(a, "/api/v1/admin/equipos", otro).codigo)
+        assertEquals("Ana", datos.dispositivos.lista().first { it.id == idOtro }.nombre)
+    }
+
+    @Test fun nuncaQuedaLaCasaSinAdministrador() {
+        val a = api()
+        val r = vincular(a, "100.64.0.20", mapOf("x-central-app" to "wol"))
+        val clave = r.cuerpo.getString("clave")
+        val id = r.cuerpo.getJSONObject("dispositivo").getString("id")
+        vincular(a, "100.64.0.21", mapOf("x-central-app" to "wol"))
+        val quitar = miembro(a, "/api/v1/grupo/$id", clave, "PUT", """{"admin":false}""")
+        assertEquals(409, quitar.codigo)
+        assertEquals("ultimo_admin", quitar.cuerpo.getString("error"))
+        assertEquals(409, miembro(a, "/api/v1/grupo/$id", clave, "DELETE").codigo)
+        assertNotNull(datos.dispositivos.validar(clave))
+    }
+
+    @Test fun cadaUnoCambiaSuNombreYDiceDondeEsta() {
+        val a = api()
+        vincular(a, "100.64.0.20", mapOf("x-central-app" to "wol"))
+        val r = vincular(a, "100.64.0.21", mapOf("x-central-app" to "wol"))
+        val clave = r.cuerpo.getString("clave")
+        val id = r.cuerpo.getJSONObject("dispositivo").getString("id")
+        assertEquals("Juan", miembro(a, "/api/v1/grupo/yo", clave, "PUT", """{"nombre":"  Juan "}""").cuerpo.getString("nombre"))
+        assertEquals(400, miembro(a, "/api/v1/grupo/yo", clave, "PUT", """{"nombre":"  "}""").codigo)
+
+        fun lugar() = datos.dispositivos.lista().first { it.id == id }.lugar
+        assertNull(lugar())
+        miembro(a, "/api/v1/grupo", clave)                                          // por Tailscale sin decir nada: no se sabe
+        assertNull(lugar())
+        miembro(a, "/api/v1/grupo", clave, cabeceras = mapOf("x-central-lugar" to "afuera"))
+        assertEquals("afuera", lugar())
+        miembro(a, "/api/v1/grupo", clave, ip = "192.168.0.60")                     // por la red local: en casa
+        assertEquals("casa", lugar())
+        miembro(a, "/api/v1/grupo", clave, cabeceras = mapOf("x-central-lugar" to "cualquiera"))
+        assertEquals("casa", lugar())                                               // un valor raro no cambia nada
+    }
+
+    @Test fun sinSerMiembroNoSeVeElGrupo() {
+        val a = api()
+        assertEquals(403, pedir(a, "/api/v1/grupo").codigo)                         // la clave del QR no es miembro
+        assertEquals(403, pedir(a, "/api/v1/grupo", rol = Rol.DISPOSITIVO).codigo)  // clave que ya no existe
+        assertEquals(200, pedir(a, "/api/v1/grupo", rol = Rol.PANEL).codigo)        // el panel sí
+    }
 }

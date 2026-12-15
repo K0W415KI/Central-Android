@@ -35,9 +35,16 @@ class Peticion(
     val credencial: String? = null,
     /** Cabeceras en minúscula. */
     val cabeceras: Map<String, String> = emptyMap(),
+    /** El miembro de la casa que hizo el pedido (rol DISPOSITIVO), si se lo resolvió (ver [Api.atender]). */
+    val miembro: Dispositivo? = null,
 ) {
     /** El cuerpo como JSON, o null si no lo es. */
     fun json(): JSONObject? = runCatching { JSONObject(cuerpo) }.getOrNull()
+
+    /** Puede administrar la casa: clave de administración, sesión del panel o miembro administrador. */
+    val administra: Boolean get() = rol.administra || (rol == Rol.DISPOSITIVO && miembro?.admin == true)
+
+    fun conMiembro(m: Dispositivo?) = Peticion(metodo, ruta, ip, rol, cuerpo, credencial, cabeceras, m)
 }
 
 class Respuesta(

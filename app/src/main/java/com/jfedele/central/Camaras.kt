@@ -113,7 +113,7 @@ class ApiCamaras(
         val resto = seg.drop(2)
         if (resto.firstOrNull() == "camaras") return publica(p, resto.drop(1))
         if (resto.size >= 2 && resto[0] == "admin" && resto[1] == "camaras") {
-            if (!p.rol.administra) return Respuesta.error(403, "solo_administracion")
+            if (!p.administra) return Respuesta.error(403, "solo_administracion")
             return admin(p, resto.drop(2))
         }
         return null
