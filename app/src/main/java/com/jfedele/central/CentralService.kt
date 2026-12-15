@@ -113,7 +113,8 @@ class CentralService : Service() {
                 .put("pasarela", almacen.puerto + 1)
         }
         val almacenCamaras = AlmacenCamaras(this)
-        val api = Api(datos, acciones, version, ApiCamaras(almacenCamaras, { almacen.puerto + 1 }, Descubrimiento.buscador(this)))
+        val router = Router(almacen, datos.novedades)
+        val api = Api(datos, acciones, version, router = ApiRouter(router), camaras = ApiCamaras(almacenCamaras, { almacen.puerto + 1 }, Descubrimiento.buscador(this)))
         val porClave = Servidor.porClaves { mapOf(Rol.ADMIN to almacen.claveAdmin, Rol.CELULAR to almacen.clave) }
         // Clave fija (QR) o clave propia de un dispositivo vinculado solo.
         val porClaveODispositivo: (String) -> Rol? = { c -> porClave(c) ?: Rol.DISPOSITIVO.takeIf { datos.dispositivos.validar(c) != null } }
@@ -133,7 +134,7 @@ class CentralService : Service() {
             servidor = s
             estado.value = EstadoCentral(activa = true)
             anuncio = Anuncio(this, almacen.puerto).also { it.iniciar() }
-            vigilar(datos, acciones)
+            vigilar(datos, acciones, router)
         } catch (e: Exception) {
             estado.value = EstadoCentral(activa = false, error = "No se pudo abrir el puerto ${almacen.puerto}: ${e.message}")
             stopSelf()
@@ -164,10 +165,15 @@ class CentralService : Service() {
      * Una vez por minuto mira las PC (Monitor o puerto) y la batería de la Central, y anota en las novedades lo que
      * cambió. Sólo junta: el Monitor sigue decidiendo qué es un incidente.
      */
-    private fun vigilar(datos: Datos, acciones: Acciones) {
+    private fun vigilar(datos: Datos, acciones: Acciones, router: Router) {
         val vigilante = Vigilante(datos.novedades)
         vigilancia.launch {
+            var vuelta = 0
             while (isActive) {
+                // Cada 5 minutos, los equipos del router (si está configurado): avisa los que aparecen por primera vez.
+                if (vuelta++ % 5 == 0 && router.config != null) {
+                    router.equipos(maxEdadMs = 0).onSuccess { router.revisarNuevos(it) }
+                }
                 runCatching {
                     val estados = datos.equipos.map { e ->
                         async {

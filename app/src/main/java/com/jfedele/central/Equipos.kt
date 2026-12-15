@@ -106,7 +106,7 @@ data class VinculoMonitor(val nombre: String, val mac: String?, val link: Monito
  * Van en el almacenamiento protegido por dispositivo: así la Central puede arrancar después de un reinicio aunque
  * nadie haya puesto el PIN todavía (el celular queda en casa, enchufado y sin nadie que lo desbloquee).
  */
-class Almacen(context: Context) : GuardaCuenta, GuardaDispositivos, GuardaNovedades {
+class Almacen(context: Context) : GuardaCuenta, GuardaDispositivos, GuardaNovedades, GuardaRouter {
     private val prefs = abrir(context.applicationContext)
 
     override var dispositivos: String?
@@ -116,6 +116,14 @@ class Almacen(context: Context) : GuardaCuenta, GuardaDispositivos, GuardaNoveda
     override var novedades: String?
         get() = prefs.getString("novedades", null)
         set(v) { prefs.edit().putString("novedades", v).apply() }
+
+    /** Router de casa (usuario, contraseña y huella del certificado): sólo en la Central, nunca sale. */
+    override var router: String?
+        get() = prefs.getString("router", null)
+        set(v) { prefs.edit().putString("router", v).commit() }
+    override var conocidos: String?
+        get() = prefs.getString("routerConocidos", null)
+        set(v) { prefs.edit().putString("routerConocidos", v).apply() }
 
     // Usuario del panel (la contraseña, sólo como hash PBKDF2; ver Cuenta).
     override var usuario: String?

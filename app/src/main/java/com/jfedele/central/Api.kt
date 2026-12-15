@@ -81,6 +81,8 @@ class Api(
     private val version: String,
     /** Rutas de cámaras (`/api/v1/camaras…` y `/api/v1/admin/camaras…`); ver [ApiCamaras]. */
     private val camaras: ApiCamaras? = null,
+    /** Rutas del router de casa, sólo lectura (`/api/v1/admin/router`, `/api/v1/admin/red`); ver [ApiRouter]. */
+    private val router: ApiRouter? = null,
 ) {
     suspend fun atender(pedido: Peticion): Respuesta {
         val p = if (pedido.rol == Rol.DISPOSITIVO) pedido.conMiembro(presencia(pedido)) else pedido
@@ -89,6 +91,7 @@ class Api(
         camaras?.atender(p, seg)?.let { return it }
         if (seg[2] == "admin") {
             if (!p.administra) return Respuesta.error(403, "solo_administracion")
+            router?.atender(p, seg.drop(3))?.let { return it }
             return admin(p, seg.drop(3))
         }
         if (seg[2] == "grupo") return grupo(p, seg.drop(3))
