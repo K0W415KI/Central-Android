@@ -14,9 +14,15 @@ class Arranque : BroadcastReceiver() {
         val acciones = setOf(Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED)
         if (intent.action !in acciones) return
         val a = Almacen(context)
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED && a.actPendiente != null) {
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             val fecha = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
-            a.actEstado = "Actualizada sola a ${Actualizador.versionActual(context)} el $fecha"
+            val version = Actualizador.versionActual(context)
+            // Sólo es «sola» si la instalación la inició la propia Central (no un `adb install` por cable).
+            val propia = if (android.os.Build.VERSION.SDK_INT >= 30) {
+                runCatching { context.packageManager.getInstallSourceInfo(context.packageName).initiatingPackageName }
+                    .getOrNull() == context.packageName
+            } else a.actPendiente != null
+            a.actEstado = if (propia) "Actualizada sola a $version el $fecha" else "Instalada a mano (por cable) la $version el $fecha"
             a.actPendiente = null
             a.actDisponible = null
         }
