@@ -88,7 +88,7 @@ class CentralService : Service() {
                 .put("automatica", almacen.actualizarSola)
                 .put("ultimaRevision", almacen.actRevision.takeIf { it > 0 } ?: JSONObject.NULL)
                 .put("estado", almacen.actEstado ?: JSONObject.NULL)
-                .put("enCurso", Actualizador.ocupado)
+                .put("enCurso", Actualizador.ocupado || almacen.instalacionEnCurso)
             override suspend fun buscarActualizacion(): JSONObject { Actualizador.buscar(ctx); return actualizacion() }
             override fun instalarActualizacion() = Actualizador.actualizar(ctx)
             override fun actualizarSola(si: Boolean) { almacen.actualizarSola = si }

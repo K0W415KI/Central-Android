@@ -92,6 +92,9 @@ object Actualizador {
             val a = Almacen(app)
             try {
                 if (!aunqueSeaManual && !a.actualizarSola) return@launch
+                // Android puede tardar en aplicar una instalación (Play Protect la revisa); arrancar otra encima hace
+                // que pida confirmación en pantalla.
+                if (a.instalacionEnCurso) return@launch
                 val p = buscar(app)
                 if (p == null || !esMasNueva(p.version, versionActual(app))) {
                     a.actEstado = "Al día (${versionActual(app)})"

@@ -153,7 +153,11 @@ class Almacen(context: Context) : GuardaCuenta {
     /** Versión que se está instalando: al relanzarse se confirma que quedó. */
     var actPendiente: String?
         get() = prefs.getString("actPendiente", null)
-        set(v) { prefs.edit().putString("actPendiente", v).commit() }
+        set(v) { prefs.edit().putString("actPendiente", v).putLong("actPendienteDesde", if (v != null) System.currentTimeMillis() else 0L).commit() }
+
+    /** Hay una instalación entregada a Android hace menos de 10 minutos (por ejemplo, retenida por Play Protect). */
+    val instalacionEnCurso: Boolean
+        get() = actPendiente != null && System.currentTimeMillis() - prefs.getLong("actPendienteDesde", 0L) < 10 * 60_000L
 
     /** Clave para los celulares vinculados. Se crea la primera vez. */
     val clave: String

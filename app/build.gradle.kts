@@ -22,8 +22,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // Se pueden pisar para compilar una versión de prueba (por ejemplo, más vieja, para probar que se actualiza sola).
-        versionCode = (findProperty("centralVersionCode") as String?)?.toInt() ?: 3
-        versionName = (findProperty("centralVersionName") as String?) ?: "1.1"
+        versionCode = (findProperty("centralVersionCode") as String?)?.toInt() ?: 4
+        versionName = (findProperty("centralVersionName") as String?) ?: "1.1.1"
     }
 
     signingConfigs {
