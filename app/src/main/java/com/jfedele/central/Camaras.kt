@@ -52,7 +52,7 @@ data class CamaraCentral(
             val nombre = o.optString("nombre").trim()
             require(nombre.isNotEmpty() && nombre.length <= 60) { "el nombre es obligatorio (hasta 60 letras)" }
             val host = o.optString("host").trim()
-            require(ipDeCasa(host)) { "la IP tiene que ser de la red de casa (ej. 192.168.0.80)" }
+            require(ipDeCasa(host)) { "la IP tiene que ser de la red de casa (ej. 192.168.0.70)" }
             val rtsp = o.optInt("puertoRtsp", 554)
             val onvif = o.optInt("puertoOnvif", 80)
             require(rtsp in 1..65535 && onvif in 1..65535) { "los puertos van de 1 a 65535" }

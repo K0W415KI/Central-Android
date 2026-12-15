@@ -10,8 +10,8 @@ import java.net.InetAddress
 
 @RunWith(AndroidJUnit4::class)
 class ApiTest {
-    private val link = MonitorLink(listOf("192.168.0.4"), 47811, "clave-del-monitor-123456")
-    private val conMonitor = Equipo(id = "pc", nombre = "PC", mac = "94:DE:80:6B:62:9D", ip = "192.168.0.4", monitor = link)
+    private val link = MonitorLink(listOf("192.168.0.50"), 47811, "clave-del-monitor-123456")
+    private val conMonitor = Equipo(id = "pc", nombre = "PC", mac = "02:1A:2B:3C:4D:5E", ip = "192.168.0.50", monitor = link)
     private val sinMonitor = Equipo(id = "nb", nombre = "Notebook", mac = "A4:BB:6D:12:90:EE", ip = "192.168.0.20")
     private val sinIp = Equipo(id = "tv", nombre = "TV", mac = "00:11:22:33:44:55")
 
@@ -40,7 +40,7 @@ class ApiTest {
         override fun instalarActualizacion() { instalando++ }
         override fun actualizarSola(si: Boolean) { sola = si }
         override val dispositivos = Dispositivos(object : GuardaDispositivos { override var dispositivos: String? = null })
-        override fun datosCentral() = JSONObject().put("nombre", "SM-A055M").put("hosts", org.json.JSONArray(listOf("100.82.129.79"))).put("puerto", 47812).put("pasarela", 47813)
+        override fun datosCentral() = JSONObject().put("nombre", "SM-A055M").put("hosts", org.json.JSONArray(listOf("100.64.0.10"))).put("puerto", 47812).put("pasarela", 47813)
     }
 
     private val datos = Memoria(listOf(conMonitor, sinMonitor, sinIp))
@@ -51,7 +51,7 @@ class ApiTest {
     // ---- Celulares ----
 
     @Test fun listaConEstadoDeCadaUno() {
-        val f = Falsa(ResultadoMonitor.Ok(JSONObject().put("equipo", "PC"), "192.168.0.4"), tcp = false)
+        val f = Falsa(ResultadoMonitor.Ok(JSONObject().put("equipo", "PC"), "192.168.0.50"), tcp = false)
         val r = pedir(api(f), "/api/v1/equipos")
         assertEquals(200, r.codigo)
         val l = r.cuerpo.getJSONArray("equipos")
@@ -64,7 +64,7 @@ class ApiTest {
     }
 
     @Test fun detalleTraeElEstadoDelMonitor() {
-        val f = Falsa(ResultadoMonitor.Ok(JSONObject().put("equipo", "PC"), "192.168.0.4"), tcp = false)
+        val f = Falsa(ResultadoMonitor.Ok(JSONObject().put("equipo", "PC"), "192.168.0.50"), tcp = false)
         val r = pedir(api(f), "/api/v1/equipos/pc")
         assertEquals("PC", r.cuerpo.getJSONObject("estado").getString("equipo"))
         assertTrue(r.cuerpo.getBoolean("encendida"))
@@ -115,7 +115,7 @@ class ApiTest {
     @Test fun configuracionSinLaClaveDelMonitor() {
         val r = pedir(api(), "/api/v1/admin/equipos", rol = Rol.ADMIN)
         val pc = r.cuerpo.getJSONArray("equipos").getJSONObject(0)
-        assertEquals("192.168.0.4", pc.getString("ip"))
+        assertEquals("192.168.0.50", pc.getString("ip"))
         assertEquals(47811, pc.getJSONObject("monitor").getInt("puerto"))
         assertFalse(r.cuerpo.toString().contains("clave-del-monitor"))
     }
@@ -133,7 +133,7 @@ class ApiTest {
         assertEquals(445, datos.equipos.last().puerto)
 
         // El vínculo con el Monitor se conserva al editar desde el panel.
-        pedir(a, "/api/v1/admin/equipos/pc", "PUT", Rol.ADMIN, """{"nombre":"Escritorio","mac":"94:DE:80:6B:62:9D","ip":"192.168.0.4"}""")
+        pedir(a, "/api/v1/admin/equipos/pc", "PUT", Rol.ADMIN, """{"nombre":"Escritorio","mac":"02:1A:2B:3C:4D:5E","ip":"192.168.0.50"}""")
         assertEquals(link, datos.equipos.first { it.id == "pc" }.monitor)
 
         assertEquals(200, pedir(a, "/api/v1/admin/equipos/$id", "DELETE", Rol.ADMIN).codigo)
@@ -143,7 +143,7 @@ class ApiTest {
     @Test fun rechazaDatosInvalidos() {
         val a = api()
         listOf(
-            """{"nombre":"","mac":"94:DE:80:6B:62:9D"}""",
+            """{"nombre":"","mac":"02:1A:2B:3C:4D:5E"}""",
             """{"nombre":"X","mac":"no-es-mac"}""",
             """{"nombre":"X","mac":"11:22:33:44:55:66","ip":"1.2.3.4/../x"}""",
             """{"nombre":"X","mac":"11:22:33:44:55:66","puerto":70000}""",
@@ -151,7 +151,7 @@ class ApiTest {
         ).forEach { assertEquals(it, 400, pedir(a, "/api/v1/admin/equipos", "POST", Rol.ADMIN, it).codigo) }
         assertEquals(3, datos.equipos.size)
         // Otra PC con una MAC que ya está.
-        val r = pedir(a, "/api/v1/admin/equipos/nb", "PUT", Rol.ADMIN, """{"nombre":"NB","mac":"94:DE:80:6B:62:9D"}""")
+        val r = pedir(a, "/api/v1/admin/equipos/nb", "PUT", Rol.ADMIN, """{"nombre":"NB","mac":"02:1A:2B:3C:4D:5E"}""")
         assertEquals(400, r.codigo)
     }
 
@@ -179,25 +179,25 @@ class ApiTest {
     @Test fun crearUsuarioConElQrYEntrar() {
         val a = api()
         assertFalse(publico(a, "GET").cuerpo.getBoolean("hayUsuario"))
-        assertEquals(409, publico(a, "POST", """{"usuario":"jonatan","contrasena":"una-clave-larga"}""").codigo)
+        assertEquals(409, publico(a, "POST", """{"usuario":"ana","contrasena":"una-clave-larga"}""").codigo)
         // Con la clave del QR (rol ADMIN) se crea sin contraseña actual.
-        assertEquals(200, pedir(a, "/api/v1/admin/usuario", "POST", Rol.ADMIN, """{"usuario":"jonatan","contrasena":"una-clave-larga"}""").codigo)
+        assertEquals(200, pedir(a, "/api/v1/admin/usuario", "POST", Rol.ADMIN, """{"usuario":"ana","contrasena":"una-clave-larga"}""").codigo)
         assertTrue(publico(a, "GET").cuerpo.getBoolean("hayUsuario"))
-        assertEquals(401, publico(a, "POST", """{"usuario":"jonatan","contrasena":"otra"}""").codigo)
-        val r = publico(a, "POST", """{"usuario":"jonatan","contrasena":"una-clave-larga","recordar":true}""")
+        assertEquals(401, publico(a, "POST", """{"usuario":"ana","contrasena":"otra"}""").codigo)
+        val r = publico(a, "POST", """{"usuario":"ana","contrasena":"una-clave-larga","recordar":true}""")
         assertEquals(200, r.codigo)
         assertTrue(datos.cuenta.valida(r.cuerpo.getString("token")))
     }
 
     @Test fun desdeUnaSesionHaceFaltaLaContrasenaActual() {
         val a = api()
-        datos.cuenta.crear("jonatan", "una-clave-larga")
-        val token = datos.cuenta.entrar("jonatan", "una-clave-larga", false)!!.token
+        datos.cuenta.crear("ana", "una-clave-larga")
+        val token = datos.cuenta.entrar("ana", "una-clave-larga", false)!!.token
         fun cambiar(cuerpo: String) = runBlocking {
             a.atender(Peticion("POST", "/api/v1/admin/usuario", InetAddress.getLoopbackAddress(), Rol.PANEL, cuerpo, token))
         }
-        assertEquals(403, cambiar("""{"usuario":"jonatan","contrasena":"nueva-clave-larga","actual":"mal"}""").codigo)
-        assertEquals(200, cambiar("""{"usuario":"jonatan","contrasena":"nueva-clave-larga","actual":"una-clave-larga"}""").codigo)
+        assertEquals(403, cambiar("""{"usuario":"ana","contrasena":"nueva-clave-larga","actual":"mal"}""").codigo)
+        assertEquals(200, cambiar("""{"usuario":"ana","contrasena":"nueva-clave-larga","actual":"una-clave-larga"}""").codigo)
         assertFalse(datos.cuenta.valida(token))   // cambiar la contraseña cierra las sesiones
     }
 
@@ -230,15 +230,15 @@ class ApiTest {
     @Test fun vinculaSoloPorTailscaleConElHeaderYSinOrigin() {
         val a = api()
         assertEquals(403, vincular(a, "192.168.0.5", mapOf("x-central-app" to "wol")).codigo)          // desde la LAN, no
-        assertEquals(400, vincular(a, "100.90.246.2", emptyMap()).codigo)                               // sin header (navegador)
-        assertEquals(400, vincular(a, "100.90.246.2", mapOf("x-central-app" to "otra")).codigo)
-        assertEquals(403, vincular(a, "100.90.246.2", mapOf("x-central-app" to "wol", "origin" to "https://malo.com")).codigo)
+        assertEquals(400, vincular(a, "100.64.0.20", emptyMap()).codigo)                               // sin header (navegador)
+        assertEquals(400, vincular(a, "100.64.0.20", mapOf("x-central-app" to "otra")).codigo)
+        assertEquals(403, vincular(a, "100.64.0.20", mapOf("x-central-app" to "wol", "origin" to "https://malo.com")).codigo)
         assertTrue(datos.dispositivos.lista().isEmpty())
-        val r = vincular(a, "100.90.246.2", mapOf("x-central-app" to "wol"))
+        val r = vincular(a, "100.64.0.20", mapOf("x-central-app" to "wol"))
         assertEquals(201, r.codigo)
         assertTrue(r.contarIntento)                                                                     // cuenta para el bloqueo
         val clave = r.cuerpo.getString("clave")
-        assertEquals("100.82.129.79", r.cuerpo.getJSONObject("central").getJSONArray("hosts").getString(0))
+        assertEquals("100.64.0.10", r.cuerpo.getJSONObject("central").getJSONArray("hosts").getString(0))
         val d = datos.dispositivos.validar(clave)!!
         assertEquals("moto edge 60", d.nombre)
         assertEquals("wol", d.app)
@@ -247,7 +247,7 @@ class ApiTest {
 
     @Test fun losDispositivosSeVenYSeRevocanDesdeLaAdministracion() {
         val a = api()
-        val clave = vincular(a, "100.90.246.2", mapOf("x-central-app" to "camaras")).cuerpo.getString("clave")
+        val clave = vincular(a, "100.64.0.20", mapOf("x-central-app" to "camaras")).cuerpo.getString("clave")
         val l = pedir(a, "/api/v1/admin/dispositivos", rol = Rol.PANEL).cuerpo.getJSONArray("dispositivos")
         assertEquals(1, l.length())
         assertFalse(l.toString().contains("hash"))

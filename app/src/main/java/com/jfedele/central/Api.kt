@@ -248,7 +248,7 @@ class Api(
         val nombre = o.optString("nombre").trim()
         require(nombre.isNotEmpty() && nombre.length <= 60) { "el nombre es obligatorio (hasta 60 letras)" }
         val mac = o.optString("mac").trim()
-        require(Red.macValida(mac)) { "la MAC no es válida (ej. 94:DE:80:6B:62:9D)" }
+        require(Red.macValida(mac)) { "la MAC no es válida (ej. 02:1A:2B:3C:4D:5E)" }
         val ip = o.optString("ip").trim()
         require(ip.isEmpty() || IP.matches(ip)) { "la IP no es válida" }
         val puerto = if (o.has("puerto") && !o.isNull("puerto")) o.optInt("puerto", -1) else base.puerto

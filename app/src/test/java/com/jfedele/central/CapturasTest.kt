@@ -24,9 +24,9 @@ import org.robolectric.annotation.GraphicsMode
 class CapturasTest {
     @get:Rule val rule = createComposeRule()
 
-    private val link = MonitorLink(listOf("192.168.0.4", "100.101.7.3"), 47811, "k".repeat(24))
+    private val link = MonitorLink(listOf("192.168.0.50", "100.101.7.3"), 47811, "k".repeat(24))
     private val equipos = listOf(
-        Equipo("pc", "DESKTOP-65278U8", "94:DE:80:6B:62:9D", "192.168.0.4", monitor = link),
+        Equipo("pc", "PC-ESCRITORIO", "02:1A:2B:3C:4D:5E", "192.168.0.50", monitor = link),
         Equipo("nb", "Notebook", "A4:BB:6D:12:90:EE", "192.168.0.20", puerto = 3389),
     )
     private val ips = listOf("100.90.12.34", "192.168.0.30")

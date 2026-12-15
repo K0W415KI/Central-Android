@@ -17,7 +17,7 @@ Hecho hasta la 1.3.0 (2026-12-14): servidor con clave y bloqueo por intentos, en
 ## Seguridad
 - ⬜ **Clave de administración del QR:** ahora que hay usuario y contraseña, sólo hace falta para crear el usuario o recuperarlo. Rotarla desde la Central (*Administrar desde otro equipo › Cambiar clave*) y pensar en apagarla mientras haya usuario.
 - ⬜ **Clave de celulares del QR:** cuando todos los celulares usen clave propia (vínculo automático), cambiarla o desactivarla.
-- ✅ **Tailnet** (2026-12-15): sólo equipos del usuario: la PC (`desktop-65278u8`), el A05 (`a05-de-jonatan-natanael`) y el Edge (`moto-edge-60-joni`). Cualquier equipo nuevo del tailnet puede vincularse solo; se revoca desde el panel.
+- ✅ **Tailnet** (2026-12-15): sólo equipos del usuario: la PC (`pc-escritorio`), el A05 (`a05-central`) y el Edge (`moto-edge`). Cualquier equipo nuevo del tailnet puede vincularse solo; se revoca desde el panel.
 - ⬜ **MagicDNS:** confirmar si está activo y con qué nombre figura el A05. Hoy las apps llegan por el anuncio NSD y por la IP de Tailscale.
 
 ## Ideas (no empezadas)
