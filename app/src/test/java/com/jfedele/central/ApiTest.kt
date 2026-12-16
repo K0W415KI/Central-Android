@@ -52,11 +52,13 @@ class ApiTest {
     private fun pedir(a: Api, ruta: String, metodo: String = "GET", rol: Rol = Rol.CELULAR, cuerpo: String = "") =
         runBlocking { a.atender(Peticion(metodo, ruta, InetAddress.getLoopbackAddress(), rol, cuerpo)) }
 
-    // ---- Celulares ----
+    // ---- Equipos ----
+    // Con una sesión del panel (todos los permisos). Antes se probaba con la clave fija de celulares del QR (Rol.CELULAR),
+    // que desde la 1.7 no tiene permisos ni se acepta (ver Credenciales).
 
     @Test fun listaConEstadoDeCadaUno() {
         val f = Falsa(ResultadoMonitor.Ok(JSONObject().put("equipo", "PC"), "192.168.0.50"), tcp = false)
-        val r = pedir(api(f), "/api/v1/equipos")
+        val r = pedir(api(f), "/api/v1/equipos", rol = Rol.PANEL)
         assertEquals(200, r.codigo)
         val l = r.cuerpo.getJSONArray("equipos")
         assertEquals(3, l.length())
@@ -69,34 +71,34 @@ class ApiTest {
 
     @Test fun detalleTraeElEstadoDelMonitor() {
         val f = Falsa(ResultadoMonitor.Ok(JSONObject().put("equipo", "PC"), "192.168.0.50"), tcp = false)
-        val r = pedir(api(f), "/api/v1/equipos/pc")
+        val r = pedir(api(f), "/api/v1/equipos/pc", rol = Rol.PANEL)
         assertEquals("PC", r.cuerpo.getJSONObject("estado").getString("equipo"))
         assertTrue(r.cuerpo.getBoolean("encendida"))
     }
 
     @Test fun detalleConProblemasDelMonitor() {
         val f = Falsa(ResultadoMonitor.Clave, tcp = false)
-        var r = pedir(api(f), "/api/v1/equipos/pc")
+        var r = pedir(api(f), "/api/v1/equipos/pc", rol = Rol.PANEL)
         assertEquals("clave_monitor", r.cuerpo.getString("problema"))
         assertTrue(r.cuerpo.getBoolean("encendida"))           // el Monitor contestó: la PC está prendida
 
         f.monitor = ResultadoMonitor.SinRespuesta()
-        r = pedir(api(f), "/api/v1/equipos/pc")
+        r = pedir(api(f), "/api/v1/equipos/pc", rol = Rol.PANEL)
         assertEquals("sin_respuesta", r.cuerpo.getString("problema"))
         assertFalse(r.cuerpo.getBoolean("encendida"))
 
         f.tcp = true                                            // Monitor cerrado pero la PC prendida
-        r = pedir(api(f), "/api/v1/equipos/pc")
+        r = pedir(api(f), "/api/v1/equipos/pc", rol = Rol.PANEL)
         assertTrue(r.cuerpo.getBoolean("encendida"))
     }
 
     @Test fun encenderSoloPorPost() {
         val f = Falsa(ResultadoMonitor.SinRespuesta(), tcp = false)
         val a = api(f)
-        assertEquals(405, pedir(a, "/api/v1/equipos/pc/encender").codigo)
-        assertEquals(202, pedir(a, "/api/v1/equipos/pc/encender", "POST").codigo)
+        assertEquals(405, pedir(a, "/api/v1/equipos/pc/encender", rol = Rol.PANEL).codigo)
+        assertEquals(202, pedir(a, "/api/v1/equipos/pc/encender", "POST", rol = Rol.PANEL).codigo)
         assertEquals(listOf("pc"), f.encendidos)
-        assertEquals(404, pedir(a, "/api/v1/equipos/otro/encender", "POST").codigo)
+        assertEquals(404, pedir(a, "/api/v1/equipos/otro/encender", "POST", rol = Rol.PANEL).codigo)
     }
 
     @Test fun rutasDesconocidas() {

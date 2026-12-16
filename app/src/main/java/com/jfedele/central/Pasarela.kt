@@ -20,8 +20,8 @@ import kotlinx.coroutines.launch
  *
  * Protocolo (una conexión por stream):
  *  1. El celular abre TCP al puerto de la pasarela y manda una línea: `CAMARA/1 <id> <clave>\r\n`.
- *  2. La Central revisa que venga de casa o de Tailscale, la clave (la completa de un dispositivo de la casa, o la del QR),
- *     que la cámara esté dada de alta y que esa clave tenga permiso para verla. Abre TCP a la cámara (puerto RTSP) con un Socket común — sin atarlo al Wi-Fi, que con Tailscale
+ *  2. La Central revisa que venga de casa o de Tailscale, la clave (la completa de un dispositivo de la casa: desde la
+ *     1.7 ninguna clave fija del QR, ver [Credenciales]), que la cámara esté dada de alta y que esa clave tenga permiso para verla. Abre TCP a la cámara (puerto RTSP) con un Socket común — sin atarlo al Wi-Fi, que con Tailscale
  *     activo Android no permite.
  *  3. Responde `OK\r\n` (o `ERROR <motivo>\r\n` y corta) y desde ahí copia bytes en los dos sentidos, sin mirarlos.
  *

@@ -35,13 +35,13 @@ Umbral (afuera) ──Tailscale──► Central (celular viejo en casa) ──W
 1. En el celular viejo: instalá **Tailscale** (misma cuenta que tu celular) e instalá el APK de la Central.
 2. Abrí la Central y activala. Permitile funcionar **sin restricciones de batería** (lo pide la propia app) y las notificaciones (queda un aviso fijo mientras atiende).
 3. Agregá cada PC escaneando el código del **Monitor del sistema** (*Ajustes › Privacidad › Celular*) o cargándola a mano (nombre, MAC y, opcional, IP y puerto para ver si está prendida).
-4. Abrí **Umbral** en tu celular, en el Wi-Fi de casa y con Tailscale: encuentra la Central y se une solo (el primero administra). Para versiones viejas sigue estando **Vincular un celular** con QR.
+4. Abrí **Umbral** en tu celular, en el Wi-Fi de casa y con Tailscale: encuentra la Central y se une solo (el primero administra). Los demás entran con una invitación desde Umbral.
 
 Dejalo enchufado. Si tu celular tiene límite de carga (80 %), activalo: cuida la batería.
 
 ## API (v1)
 
-Todo con `Authorization: Bearer <clave del QR>`. Sólo atiende la red de casa y Tailscale (`100.64.0.0/10`); con 10 claves erróneas en un minuto, responde 429 hasta que pase el minuto. Puerto `47812`.
+Todo con `Authorization: Bearer <clave del dispositivo>` (la que la Central le dio a ese celular al unirse o entrar), según los permisos de su persona. Sólo atiende la red de casa y Tailscale (`100.64.0.0/10`); con 10 claves erróneas en un minuto, responde 429 hasta que pase el minuto. Puerto `47812`.
 
 | Método | Ruta | Qué hace |
 |---|---|---|
@@ -51,6 +51,8 @@ Todo con `Authorization: Bearer <clave del QR>`. Sólo atiende la red de casa y 
 | POST | `/api/v1/equipos/{id}/encender` | Manda el magic packet por el Wi-Fi de casa (202) |
 
 La clave del Monitor de cada PC queda en la Central y nunca viaja al celular.
+
+**Claves fijas del QR (desde la 1.7).** La clave de celulares del QR (`wolcentral://vincular…&k=`) **ya no se acepta**: en la API da 401 `clave` y en la pasarela `ERROR clave`, igual que una clave desconocida. No era de ninguna persona, así que se salteaba los permisos y no se cortaba al sacar a nadie. Un celular vinculado así tiene que volver a entrar con una invitación (o con su usuario, si ya lo creó). La clave de administración del QR (*Administrar desde otro equipo*) sirve sólo para el panel: administrar y restablecer la contraseña de un administrador. No tiene permisos de persona (no enciende equipos ni ve o mueve cámaras, y la pasarela no la acepta). Ver `Credenciales.kt`.
 
 ### Panel de administración
 
@@ -71,8 +73,8 @@ Con una sesión del panel o la clave del QR (los celulares vinculados reciben 40
 | POST | `/api/v1/admin/equipos` | Alta: `{nombre, mac, ip?, puerto?}` o `{enlace: "wolmon://…"}` |
 | PUT | `/api/v1/admin/equipos/{id}` | Cambios (el vínculo con el Monitor se conserva) |
 | DELETE | `/api/v1/admin/equipos/{id}` | Baja |
-| GET | `/api/v1/admin/vinculo` · `/vinculo.png` | Enlace para vincular celulares y su QR |
-| POST | `/api/v1/admin/vinculo/clave` | Clave nueva para los celulares |
+| GET | `/api/v1/admin/vinculo` · `/vinculo.png` | Enlace `wolcentral://` de antes y su QR (desde la 1.7 su clave no se acepta; sin uso) |
+| POST | `/api/v1/admin/vinculo/clave` | Clave nueva para ese enlace |
 | GET · POST | `/api/v1/admin/usuario` | Usuario del panel; crearlo o cambiarlo (desde una sesión pide `actual`) |
 | DELETE | `/api/v1/admin/sesion` | Cerrar la sesión |
 | GET · POST | `/api/v1/sesion` (sin credencial) | Si hay usuario; entrar con `{usuario, contrasena, recordar}` |
@@ -122,7 +124,7 @@ Protocolo XMO de Sagemcom (`/cgi/json-req`, SHA-512). El cliente sólo implement
 
 ### Cámaras (pasarela de video)
 
-La Central deja ver desde afuera las cámaras de la casa que se le dieron de alta (la app **Cámaras** lo hace al vincularse con el QR de administración). Sólo IPv4 de la red de casa; nunca reenvía a otro lado.
+La Central deja ver desde afuera las cámaras de la casa que se le dieron de alta (la app **Cámaras** lo hace con la clave propia que recibe al vincularse). Sólo IPv4 de la red de casa; nunca reenvía a otro lado.
 
 | Método | Ruta | Qué hace |
 |---|---|---|

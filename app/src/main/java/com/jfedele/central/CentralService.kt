@@ -115,23 +115,18 @@ class CentralService : Service() {
         val almacenCamaras = AlmacenCamaras(this)
         val router = Router(almacen, datos.novedades)
         val api = Api(datos, acciones, version, router = ApiRouter(router), camaras = ApiCamaras(almacenCamaras, { almacen.puerto + 1 }, Descubrimiento.buscador(this)))
-        val porClave = Servidor.porClaves { mapOf(Rol.ADMIN to almacen.claveAdmin, Rol.CELULAR to almacen.clave) }
-        // Clave fija (QR) o clave propia (completa o de avisos) de un dispositivo de la casa.
-        val porClaveODispositivo: (String) -> Rol? = { c -> porClave(c) ?: Rol.DISPOSITIVO.takeIf { datos.grupo.validar(c) != null } }
-        // La pasarela, sólo con la clave completa y con permiso para esa cámara (las claves fijas ven todas).
-        val puedeVer: (String, String) -> Boolean = { c, camara ->
-            porClave(c) != null || datos.grupo.validar(c)?.let { it.completa && it.persona.efectivos.camara(camara) } == true
-        }
+        // Ver Credenciales: desde la 1.7 la clave fija de los celulares del QR no se acepta más.
+        val cred = Credenciales({ almacen.claveAdmin }, datos.grupo, datos.cuenta)
         val s = Servidor(
             almacen.puerto,
-            { credencial -> porClaveODispositivo(credencial) ?: Rol.PANEL.takeIf { sesionPanelValida(datos, credencial) } },
+            cred::api,
             api::atender, ::anotarAcceso,
             { p -> (if (p.metodo == "GET") archivoPanel(p.ruta) else null) ?: api.publico(p) },
         )
         // Pasarela de video de las cámaras (puerto de la API + 1). Si no abre, la Central sigue sin video de cámaras.
-        val p = Pasarela(almacen.puerto + 1, porClaveODispositivo, { almacenCamaras.camaras }, { ip, rol, c ->
+        val p = Pasarela(almacen.puerto + 1, cred::pasarela, { almacenCamaras.camaras }, { ip, rol, c ->
             anotarAcceso(Peticion("VIDEO", "/camaras/${c.id}", ip, rol))
-        }, puedeVer = puedeVer)
+        }, puedeVer = cred::puedeVer)
         runCatching { p.iniciar(); pasarela = p }
         try {
             s.iniciar()
@@ -143,16 +138,6 @@ class CentralService : Service() {
             estado.value = EstadoCentral(activa = false, error = "No se pudo abrir el puerto ${almacen.puerto}: ${e.message}")
             stopSelf()
         }
-    }
-
-    /**
-     * Una sesión del panel vale si no venció y, si es de una persona, mientras siga en la casa y administrando: sacarla
-     * o quitarle el rol cierra el panel enseguida.
-     */
-    private fun sesionPanelValida(datos: Datos, token: String): Boolean {
-        if (!datos.cuenta.valida(token)) return false
-        val persona = datos.cuenta.personaDe(token) ?: return true
-        return datos.grupo.persona(persona)?.admin == true
     }
 
     private fun anotarAcceso(p: Peticion) {

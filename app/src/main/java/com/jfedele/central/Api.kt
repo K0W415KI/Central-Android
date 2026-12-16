@@ -41,19 +41,22 @@ interface Datos {
 }
 
 /**
- * API v1 de la Central. Con cualquiera de las dos claves (celular o administración):
+ * API v1 de la Central. Con la clave de un dispositivo de la casa, según los permisos de su persona (o con una sesión
+ * del panel; la clave de administración del QR no tiene permisos de persona y la de celulares del QR ya no vale, ver
+ * [Credenciales]):
  *  - `GET  /api/v1/central`                  nombre, versión y cantidad de equipos.
  *  - `GET  /api/v1/equipos`                  lista con `encendida` (true/false, o null si no hay cómo saberlo).
  *  - `GET  /api/v1/equipos/{id}`             lo mismo para uno, más `estado` del Monitor (o `problema`).
  *  - `POST /api/v1/equipos/{id}/encender`    manda el magic packet por el Wi-Fi de casa.
- * Sólo con la clave de administración (panel web):
+ * Sólo para administrar (clave de administración del QR, sesión del panel o persona administradora):
  *  - `GET    /api/v1/admin/central`          estado del celular: direcciones, batería, accesos.
  *  - `GET    /api/v1/admin/equipos`          equipos con su configuración (sin la clave del Monitor).
  *  - `POST   /api/v1/admin/equipos`          alta: `{nombre, mac, ip?, puerto?}` o `{enlace: "wolmon://…"}`.
  *  - `PUT    /api/v1/admin/equipos/{id}`     cambios: `{nombre, mac, ip?, puerto?}`.
  *  - `DELETE /api/v1/admin/equipos/{id}`     baja.
- *  - `GET    /api/v1/admin/vinculo`          enlace para vincular celulares (`/api/v1/admin/vinculo.png`: su QR).
- *  - `POST   /api/v1/admin/vinculo/clave`    clave nueva para los celulares (los vinculados dejan de entrar).
+ *  - `GET    /api/v1/admin/vinculo`          enlace `wolcentral://` de antes (`/api/v1/admin/vinculo.png`: su QR). Desde la
+ *                                            1.7 su clave no se acepta: queda por compatibilidad, sin uso en el panel.
+ *  - `POST   /api/v1/admin/vinculo/clave`    clave nueva para ese enlace.
  *  - `GET    /api/v1/admin/usuario`          usuario del panel.
  *  - `POST   /api/v1/admin/usuario`          crea o cambia usuario y contraseña (desde una sesión pide `actual`).
  *  - `DELETE /api/v1/admin/sesion`           cierra la sesión del panel con la que se hizo el pedido.

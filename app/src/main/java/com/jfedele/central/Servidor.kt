@@ -16,8 +16,10 @@ import java.net.Socket
 import java.security.MessageDigest
 
 /**
- * Con qué entró el pedido: la clave de los celulares vinculados, la clave de administración del QR (prueba de que
- * se tiene el celular en la mano) o una sesión del panel abierta con usuario y contraseña.
+ * Con qué entró el pedido: la clave de administración del QR (prueba de que se tiene el celular de la Central en la
+ * mano), una sesión del panel abierta con usuario y contraseña o la clave propia de un dispositivo.
+ * [CELULAR] era la clave fija de los celulares del QR: desde la 1.7 no se acepta (ver [Credenciales]) y queda sólo
+ * como el rol de un pedido que todavía no se autenticó.
  */
 enum class Rol { CELULAR, ADMIN, PANEL,
     /** Clave propia de un dispositivo de una persona de la casa (completa o de avisos; ver [Grupo]). */
@@ -47,8 +49,16 @@ class Peticion(
     /** Puede administrar la casa: clave de administración, sesión del panel o persona administradora con su clave completa. */
     val administra: Boolean get() = rol.administra || (rol == Rol.DISPOSITIVO && acceso?.administra == true)
 
-    /** Lo que puede ver y usar: todo con las claves fijas y el panel; lo de la persona con la clave de un dispositivo. */
-    val permisos: Permisos get() = if (rol == Rol.DISPOSITIVO) acceso?.persona?.efectivos ?: SIN_PERMISOS else Permisos.TODOS
+    /**
+     * Lo que puede ver y usar: lo de la persona con la clave de un dispositivo; todo con una sesión del panel (es de un
+     * administrador, o la cuenta única de antes de la 1.7). Nada con la clave de administración del QR ni sin
+     * autenticar: no son de ninguna persona (ver [Credenciales]).
+     */
+    val permisos: Permisos get() = when (rol) {
+        Rol.DISPOSITIVO -> acceso?.persona?.efectivos ?: SIN_PERMISOS
+        Rol.PANEL -> Permisos.TODOS
+        Rol.ADMIN, Rol.CELULAR -> SIN_PERMISOS
+    }
 
     fun conAcceso(a: Acceso?) = Peticion(metodo, ruta, ip, rol, cuerpo, credencial, cabeceras, a)
 

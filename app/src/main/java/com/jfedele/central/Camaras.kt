@@ -161,7 +161,7 @@ class ApiCamaras(
                 200,
                 JSONObject().put("pasarela", puertoPasarela()).put("camaras", JSONArray(guarda.camaras.filter { p.permisos.camara(it.id) }.map {
                     // Sólo un dispositivo vinculado recibe la cámara completa (dirección y credenciales) para ir directo
-                    // en casa; la clave vieja del QR sigue viendo sólo la lista.
+                    // en casa; una sesión del panel ve sólo la lista.
                     if (p.rol == Rol.DISPOSITIVO) it.json() else JSONObject().put("id", it.id).put("nombre", it.nombre)
                 })),
             )

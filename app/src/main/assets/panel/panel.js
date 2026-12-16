@@ -6,7 +6,6 @@ const LLAVE = "central.llave";   // clave del QR de la Central: sólo en esta pe
 const TOKEN = "central.token";   // sesión con usuario y contraseña: en esta pestaña, o en el equipo con «Recordar»
 let equipos = [];
 let editando = null;     // id del equipo en el diálogo, o null si es nuevo
-let qrUrl = null;
 let temporizador = null;
 
 const token = () => sessionStorage.getItem(TOKEN) || localStorage.getItem(TOKEN);
@@ -270,32 +269,6 @@ async function guardarDesdeMonitor(ev) {
   }
 }
 
-async function verQr() {
-  try {
-    const png = await api("GET", "/api/v1/admin/vinculo.png");
-    if (qrUrl) URL.revokeObjectURL(qrUrl);
-    qrUrl = URL.createObjectURL(png);
-    $("qr").src = qrUrl;
-    $("qr").hidden = false;
-    $("ver-qr").textContent = "Ocultar código";
-  } catch (err) { avisar(`No se pudo mostrar el código: ${err.message}`); }
-}
-
-function alternarQr() {
-  if ($("qr").hidden) return verQr();
-  $("qr").hidden = true;
-  $("ver-qr").textContent = "Mostrar código";
-}
-
-async function cambiarClaveCelulares() {
-  if (!confirm("¿Cambiar la clave de los celulares? Los que ya están vinculados van a tener que volver a escanear el código.")) return;
-  try {
-    await api("POST", "/api/v1/admin/vinculo/clave");
-    avisar("Clave nueva. Volvé a vincular los celulares con este código.", true);
-    verQr();
-  } catch (err) { avisar(`No se pudo cambiar la clave: ${err.message}`); }
-}
-
 // ---------- Cámaras ----------
 
 let camaras = [];
@@ -530,8 +503,6 @@ document.addEventListener("DOMContentLoaded", () => {
   $("form-monitor").addEventListener("submit", guardarDesdeMonitor);
   $("cancelar-equipo").addEventListener("click", () => $("dialogo-equipo").close());
   $("cancelar-monitor").addEventListener("click", () => $("dialogo-monitor").close());
-  $("ver-qr").addEventListener("click", alternarQr);
-  $("clave-celulares").addEventListener("click", cambiarClaveCelulares);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("panel").hidden) cargar(); });
   // Un enlace con la clave sobre una pestaña ya abierta sólo cambia el fragmento: no recarga la página.
   window.addEventListener("hashchange", arrancar);

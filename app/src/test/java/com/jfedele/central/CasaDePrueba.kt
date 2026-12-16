@@ -14,7 +14,8 @@ import kotlin.concurrent.thread
 /**
  * Una Central de verdad para pruebas de punta a punta: [Servidor] + [Api] + [Grupo] + [Pasarela] + [ApiCamaras],
  * escuchando en localhost, con los datos en memoria (como `ApiTest`) y la autenticación armada igual que en
- * `CentralService` (claves fijas del QR, claves de dispositivos y sesiones del panel que se cortan al quitar el rol).
+ * `CentralService` ([Credenciales]: clave de administración del QR, claves de dispositivos y sesiones del panel que se
+ * cortan al quitar el rol; la clave fija de celulares del QR no vale desde la 1.7).
  *
  * Hay dos puertos de la API sobre los mismos datos: [puertoCasa] trata cada pedido como si llegara por el Wi-Fi de casa
  * (192.168.0.77) y [puertoTailscale] como si llegara por Tailscale (100.101.1.2). Así se prueban `/vincular` y la
@@ -80,7 +81,7 @@ class CasaDePrueba(
         )
     }
 
-    val datos = object : Datos {
+    val datos: Datos = object : Datos {
         override var equipos: List<Equipo> = equipos
         override fun info() = JSONObject().put("nombre", "Central de prueba")
         override fun enlaceCelulares() = "wolcentral://vincular?v=1&n=Central&h=100.64.0.10&p=47812&k=$claveQr"
@@ -109,18 +110,10 @@ class CasaDePrueba(
             verificar = { Verificacion.VALIDA }, onvif = { c, s, _ -> synchronized(onvif) { onvif += "${c.id}/$s" }; RespuestaOnvif(200, "<ok/>") }),
     )
 
-    // ---- igual que CentralService.iniciarServidor
-    private val porClave = Servidor.porClaves { mapOf(Rol.ADMIN to claveAdmin, Rol.CELULAR to claveQr) }
-    private val porClaveODispositivo: (String) -> Rol? = { c -> porClave(c) ?: Rol.DISPOSITIVO.takeIf { datos.grupo.validar(c) != null } }
-    private fun sesionPanelValida(token: String): Boolean {
-        if (!datos.cuenta.valida(token)) return false
-        val persona = datos.cuenta.personaDe(token) ?: return true
-        return datos.grupo.persona(persona)?.admin == true
-    }
-    private val puedeVer: (String, String) -> Boolean = { c, camara ->
-        porClave(c) != null || datos.grupo.validar(c)?.let { it.completa && it.persona.efectivos.camara(camara) } == true
-    }
-    private val autenticar: (String) -> Rol? = { c -> (porClaveODispositivo(c) ?: Rol.PANEL.takeIf { sesionPanelValida(c) }).also { alAutenticar(c, it) } }
+    // ---- igual que CentralService.iniciarServidor: la misma composición de credenciales (ver Credenciales).
+    // [claveQr] es la clave fija de celulares del QR: desde la 1.7 la Central no la acepta (sirve para probarlo).
+    private val credenciales = Credenciales({ claveAdmin }, datos.grupo, datos.cuenta)
+    private val autenticar: (String) -> Rol? = { c -> credenciales.api(c).also { alAutenticar(c, it) } }
 
     /** El reloj del servidor (bloqueo por IP) va aparte: se lo puede adelantar sin tocar el de los datos. */
     val relojServidor = Reloj()
@@ -144,7 +137,7 @@ class CasaDePrueba(
         return Respuesta(200, java.io.File(dir, archivo).readBytes(), tipo)
     }
 
-    val pasarela = Pasarela(puertos[2], porClaveODispositivo, { guardaCamaras.camaras }, puedeVer = puedeVer).also { it.iniciar() }
+    val pasarela = Pasarela(puertos[2], credenciales::pasarela, { guardaCamaras.camaras }, puedeVer = credenciales::puedeVer).also { it.iniciar() }
     private val casa = servidor(puertos[0], InetAddress.getByName("192.168.0.77"))
     private val tailscale = servidor(puertos[1], InetAddress.getByName("100.101.1.2"))
     val puertoCasa: Int get() = casa.puertoReal!!

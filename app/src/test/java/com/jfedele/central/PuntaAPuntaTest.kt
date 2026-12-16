@@ -451,8 +451,9 @@ class PuntaAPuntaTest {
         assertEquals(200, rec.codigo)
         assertEquals(401, c.pedir("GET", "/api/v1/admin/central", s.json.getString("token")).codigo)   // cerró sus sesiones
         assertEquals(200, sesion("panel.casa", "nueva-clave-larga-9").codigo)
-        // Con la clave del QR de celulares (no de administración) no se restablece.
-        assertEquals(403, c.pedir("POST", "/api/v1/admin/usuario", c.claveQr, JSONObject().put("usuario", "panel.casa").put("contrasena", "otra-clave-larga-7").toString()).codigo)
+        // Con la clave del QR de celulares (no de administración) no se restablece: desde la 1.7 ni siquiera se la
+        // reconoce (401, como una clave desconocida; ver Credenciales).
+        assertEquals(401, c.pedir("POST", "/api/v1/admin/usuario", c.claveQr, JSONObject().put("usuario", "panel.casa").put("contrasena", "otra-clave-larga-7").toString()).codigo)
     }
 
     @Test fun recuperarContrasenaConCodigoDeUnAdministrador() {
