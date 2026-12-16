@@ -337,29 +337,32 @@ class PuntaAPuntaTest {
 
     @Test fun cincoFallosBloqueanAlUsuarioYElBloqueoSeDuplica() {
         val c = nueva(CasaDePrueba())
-        c.primerAdmin("juan", "una-clave-larga-1")
+        val (_, _, id) = c.primerAdmin("juan", "una-clave-larga-1")
         fun entrar(contrasena: String) = c.deApp("/api/v1/entrar", JSONObject().put("usuario", "juan").put("contrasena", contrasena).put("dispositivo", "X"))
             .also { c.relojServidor.avanzar(61_000) }
+        // Hasta cuándo está bloqueado no sale en la respuesta (delataría que el usuario existe): se lee de lo guardado.
+        fun hasta() = c.datos.grupo.persona(id)!!.bloqueoHasta
         val duraciones = mutableListOf<Long>()
         repeat(9) { racha ->
             repeat(4) { assertEquals(401, entrar("mal-mal-mal-$it").codigo) }
             val quinto = entrar("mal-mal-mal-5")
             assertEquals(401, quinto.codigo)
             val bloqueado = entrar("una-clave-larga-1")      // aun con la buena
-            assertEquals("racha $racha", 429, bloqueado.codigo)
-            val hasta = bloqueado.json.getLong("hasta")
-            duraciones += hasta - c.reloj.ahora
-            c.reloj.ahora = hasta + 1
+            assertEquals("racha $racha", 401, bloqueado.codigo)
+            assertEquals("credenciales", bloqueado.error)
+            assertFalse(bloqueado.json.has("hasta"))
+            duraciones += hasta() - c.reloj.ahora
+            c.reloj.ahora = hasta() + 1
         }
         assertEquals(listOf(15L, 30, 60, 120, 240, 480, 960, 1440, 1440), duraciones.map { it / 60_000 })
         assertEquals(201, entrar("una-clave-larga-1").codigo)
         // Después de entrar bien, vuelve a empezar de 15 minutos.
         repeat(5) { entrar("mal-mal-mal-$it") }
-        val b = entrar("mal")
-        assertEquals(15L, (b.json.getLong("hasta") - c.reloj.ahora) / 60_000)
-        // El panel también queda bloqueado para ese usuario.
+        assertEquals(15L, (hasta() - c.reloj.ahora) / 60_000)
+        // El panel también queda bloqueado para ese usuario, con la misma respuesta que una contraseña mala.
         val token = c.pedir("POST", "/api/v1/sesion", cuerpo = JSONObject().put("usuario", "juan").put("contrasena", "una-clave-larga-1").toString())
-        assertEquals(429, token.codigo)
+        assertEquals(401, token.codigo)
+        assertEquals("credenciales", token.error)
     }
 
     // ---------------------------------------------------------------- permisos

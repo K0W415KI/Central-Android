@@ -89,7 +89,7 @@ Cada dispositivo de una persona tiene dos claves: la **completa** y la **de avis
 |---|---|---|
 | POST | `/api/v1/vincular` | Sólo con la casa vacía y por Tailscale: el primer celular, que administra. Si no, 403 `necesita_invitacion` |
 | POST | `/api/v1/unirse` | `{codigo, usuario, contrasena, dispositivo}`: entra con una invitación (401 inválida, 410 usada o vencida) |
-| POST | `/api/v1/entrar` | `{usuario, contrasena, dispositivo}`: suma un dispositivo (5 fallos bloquean 15 min, cada bloqueo el doble, hasta 24 h) |
+| POST | `/api/v1/entrar` | `{usuario, contrasena, dispositivo}`: suma un dispositivo (5 fallos bloquean 15 min, cada bloqueo el doble, hasta 24 h; bloqueado contesta 401 `credenciales`, igual y en el mismo tiempo que un usuario inexistente o una contraseña mala) |
 | POST | `/api/v1/recuperar` | `{codigo, contrasena}`: contraseña nueva con un código de recuperación |
 
 Las tres primeras devuelven `{clave, claveAvisos, persona, central}`.

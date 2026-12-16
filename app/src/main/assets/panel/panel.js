@@ -44,9 +44,9 @@ async function pedir(metodo, ruta, cuerpo, conCredencial) {
   const tipo = r.headers.get("Content-Type") || "";
   const datos = tipo.includes("json") ? await r.json() : await r.blob();
   if (r.status === 429) {
-    // Bloqueo del usuario (dice hasta cuándo) o de la dirección (un minuto).
-    const hasta = datos?.hasta ? new Date(datos.hasta).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" }) : null;
-    throw new ErrorApi(429, { detalle: hasta ? `Demasiados intentos con este usuario: probá después de las ${hasta}.` : "Demasiados intentos fallidos. Esperá un minuto." });
+    // Sólo el bloqueo de la dirección (un minuto). El de un usuario no se distingue de una contraseña mala: avisarlo
+    // delataría que ese usuario existe.
+    throw new ErrorApi(429, { detalle: "Demasiados intentos fallidos desde este equipo. Esperá un minuto." });
   }
   if (!r.ok) throw new ErrorApi(r.status, datos);
   return datos;

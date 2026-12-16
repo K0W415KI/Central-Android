@@ -586,20 +586,25 @@ class Grupo(
         return u to Contrasenas.hash(contrasena, iteraciones)
     }
 
+    /** Hash de una contraseña que nadie tiene, para gastar con un usuario inexistente el mismo tiempo que con uno real. */
+    private val hashFicticio: String by lazy { Contrasenas.hash(Contrasenas.nueva(), iteraciones) }
+
     /**
      * La persona de ese usuario si la contraseña es correcta. Cinco fallos seguidos la bloquean 15 minutos, y cada
      * bloqueo siguiente dura el doble (hasta 24 h); entrar bien vuelve a empezar.
+     *
+     * Un usuario inexistente, uno bloqueado y una contraseña mala contestan exactamente igual ([CREDENCIALES], mismo
+     * mensaje) y tardan lo mismo (siempre se calcula el PBKDF2, contra el hash ficticio si no hay usuario): así no se
+     * puede saber qué usuarios existen. El bloqueo vale aunque la contraseña sea la buena; a la persona se le avisa
+     * con la novedad `intentos_fallidos` cuando se la bloquea.
      */
     private fun verificar(e: Estado, usuario: String, contrasena: String): Persona {
         val u = usuario.trim().lowercase()
         val p = e.personas.firstOrNull { it.usuario == u && it.hash != null }
         val ahora = reloj()
-        if (p == null) {
-            Contrasenas.hash(contrasena, iteraciones)   // mismo tiempo que con un usuario que existe
-            throw FalloGrupo(CREDENCIALES, "usuario o contraseña incorrectos")
-        }
-        if (p.bloqueoHasta > ahora) throw FalloGrupo(BLOQUEADO, "demasiados intentos con este usuario: probá más tarde", p.bloqueoHasta)
-        if (Contrasenas.verificar(contrasena, p.hash!!)) {
+        val correcta = Contrasenas.verificar(contrasena, p?.hash ?: hashFicticio)
+        if (p == null || p.bloqueoHasta > ahora) throw FalloGrupo(CREDENCIALES, "usuario o contraseña incorrectos")
+        if (correcta) {
             val ok = p.copy(fallos = 0, bloqueoMs = 0, bloqueoHasta = 0)
             if (ok != p) guardar(e.copy(personas = e.personas.map { if (it.id == p.id) ok else it }))
             return ok
@@ -647,7 +652,6 @@ class Grupo(
         const val CONTRASENA_DEBIL = "contrasena_debil"
         const val CONTRASENA_ACTUAL = "contrasena_actual"
         const val CREDENCIALES = "credenciales"
-        const val BLOQUEADO = "bloqueado"
         const val CODIGO_INVALIDO = "codigo_invalido"
         const val CODIGO_USADO = "codigo_usado"
         const val CODIGO_VENCIDO = "codigo_vencido"

@@ -349,7 +349,6 @@ class Api(
             Grupo.ULTIMO_ADMIN, Grupo.USUARIO_OCUPADO, Grupo.YA_TIENE_USUARIO, Grupo.DEMASIADAS_INVITACIONES -> 409
             Grupo.CREDENCIALES, Grupo.CODIGO_INVALIDO -> 401
             Grupo.CODIGO_USADO, Grupo.CODIGO_VENCIDO -> 410
-            Grupo.BLOQUEADO -> 429
             Grupo.CONTRASENA_ACTUAL, Grupo.NECESITA_INVITACION, Grupo.SOLO_ADMINISTRACION -> 403
             Grupo.SIN_USUARIO -> 409
             else -> 400

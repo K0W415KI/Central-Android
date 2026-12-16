@@ -63,4 +63,47 @@ class HallazgosQaTest {
         assertEquals(200, c.pedir("GET", "/api/v1/equipos", admin).codigo)
         assertTrue(c.video("patio", admin).startsWith("OK"))
     }
+
+    // ---------------------------------------------------------------- M1: el bloqueo no delata al usuario
+
+    /** El diseño pide que un usuario inexistente no se delate ni por el mensaje ni por el código de respuesta. */
+    @Test fun usuarioInexistenteYExistenteContestanIgualDespuesDeCincoFallos() {
+        val c = nueva(CasaDePrueba())
+        c.primerAdmin("juan", "una-clave-larga-1")
+        fun respuestas(usuario: String) = (1..6).map {
+            c.deApp("/api/v1/entrar", JSONObject().put("usuario", usuario).put("contrasena", "adivinanza-$it").put("dispositivo", "X"))
+                .also { c.relojServidor.avanzar(61_000) }.let { r -> "${r.codigo} ${r.texto}" }
+        }
+        val existe = respuestas("juan")
+        val noExiste = respuestas("pedro")
+        assertEquals("existe=$existe noExiste=$noExiste", noExiste, existe)
+        // Bloqueado, ni con la contraseña buena entra, y contesta lo mismo; el panel, igual.
+        val buena = c.deApp("/api/v1/entrar", JSONObject().put("usuario", "juan").put("contrasena", "una-clave-larga-1").put("dispositivo", "X"))
+        assertEquals(noExiste.last().substringBefore(' ').toInt(), buena.codigo)
+        assertEquals(noExiste.last().substringAfter(' '), buena.texto)
+        c.relojServidor.avanzar(61_000)
+        fun panel(u: String, clave: String) = c.pedir("POST", "/api/v1/sesion", cuerpo = JSONObject().put("usuario", u).put("contrasena", clave).toString())
+            .also { c.relojServidor.avanzar(61_000) }
+        val panelBloqueado = panel("juan", "una-clave-larga-1")
+        val panelInexistente = panel("pedro", "una-clave-larga-1")
+        assertEquals(panelInexistente.codigo, panelBloqueado.codigo)
+        assertEquals(panelInexistente.texto, panelBloqueado.texto)
+        // A la persona se le avisa.
+        assertTrue(c.datos.novedades.lista().any { it.tipo == "intentos_fallidos" })
+    }
+
+    @Test fun usuarioBloqueadoNoContestaMasRapidoQueUnoInexistente() {
+        val c = nueva(CasaDePrueba(iteraciones = Contrasenas.ITERACIONES))
+        c.primerAdmin("juan", "una-clave-larga-1")
+        fun entrar(u: String): Long {
+            val t = System.nanoTime()
+            c.deApp("/api/v1/entrar", JSONObject().put("usuario", u).put("contrasena", "adivinanza").put("dispositivo", "X"))
+            c.relojServidor.avanzar(61_000)
+            return (System.nanoTime() - t) / 1_000_000
+        }
+        repeat(5) { entrar("juan") }                      // queda bloqueado
+        val bloqueado = (1..5).map { entrar("juan") }.sorted()[2]
+        val inexistente = (1..5).map { entrar("pedro") }.sorted()[2]
+        assertTrue("bloqueado=${bloqueado}ms inexistente=${inexistente}ms", bloqueado * 3 > inexistente)
+    }
 }

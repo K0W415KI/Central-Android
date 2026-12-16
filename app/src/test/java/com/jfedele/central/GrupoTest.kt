@@ -120,12 +120,17 @@ class GrupoTest {
         val (_, mama) = casa()
         repeat(5) { grupo.entrar("mama", "equivocada!!", "X", "wol") }
         val f = grupo.entrar("mama", "otra-clave-larga", "X", "wol").exceptionOrNull() as FalloGrupo
-        assertEquals(Grupo.BLOQUEADO, f.codigo)                                 // ni con la correcta
-        assertEquals(ahora + Grupo.BLOQUEO_INICIAL, f.hasta)
+        // Ni con la correcta, y contesta igual que una contraseña mala o un usuario inexistente (no lo delata).
+        assertEquals(Grupo.CREDENCIALES, f.codigo)
+        val inexistente = grupo.entrar("nadie", "otra-clave-larga", "X", "wol").exceptionOrNull() as FalloGrupo
+        assertEquals(inexistente.message, f.message)
+        assertNull(f.hasta)
+        assertEquals(ahora + Grupo.BLOQUEO_INICIAL, grupo.persona(mama.persona.id)!!.bloqueoHasta)
         assertTrue(novedades.lista().any { it.tipo == "intentos_fallidos" && it.para == mama.persona.id })
         ahora += Grupo.BLOQUEO_INICIAL
         repeat(5) { grupo.entrar("mama", "equivocada!!", "X", "wol") }
-        assertEquals(ahora + 2 * Grupo.BLOQUEO_INICIAL, (grupo.entrar("mama", "otra-clave-larga", "X", "wol").exceptionOrNull() as FalloGrupo).hasta)
+        assertTrue(grupo.entrar("mama", "otra-clave-larga", "X", "wol").isFailure)
+        assertEquals(ahora + 2 * Grupo.BLOQUEO_INICIAL, grupo.persona(mama.persona.id)!!.bloqueoHasta)
         ahora += 2 * Grupo.BLOQUEO_INICIAL
         assertTrue(grupo.entrar("mama", "otra-clave-larga", "X", "wol").isSuccess)
         assertEquals(0L, grupo.persona(mama.persona.id)!!.bloqueoMs)            // entrar bien vuelve a empezar
