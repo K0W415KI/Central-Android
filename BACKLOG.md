@@ -32,6 +32,24 @@ Regla de diseño: la Central sólo centraliza y reenvía; cada tarea queda en su
 - **Ventaja:** anda aunque la nube de Tuya o internet estén caídos. Con un enchufe Tuya en la PC, sirve de plan B si falla el Wake on LAN.
 - **Límite:** las claves cambian si se vuelve a emparejar un dispositivo.
 
+### ⬜ Estado de los equipos de la casa (TV, decos)
+- **Qué:** saber si la tele, el deco y otros equipos están prendidos, apagados o en espera, verlo en Umbral y recibir avisos (por ejemplo, «La tele del living quedó prendida»).
+- **Cómo:** sólo lectura, sin cambiar nada en los equipos:
+  - si están en la red, con la lista del router que ya lee la Central y un ping o ARP;
+  - si responden en los puertos y servicios propios de cada marca (Cast/DIAL en Android TV y Chromecast, `_googlecast._tcp` por mDNS, puertos de control de Samsung y LG, SSDP/UPnP);
+  - los decos, en general, sólo por presencia en la red.
+- **Permisos:** un permiso nuevo «equipos de la casa», como los de PC y cámaras.
+- **Límite:** muchos equipos en espera siguen conectados al Wi-Fi: «en la red» no siempre quiere decir «prendido». Hay que probar marca por marca qué se puede saber.
+
+### ⬜ Datos de los dispositivos conectados a la red
+- **Qué:** una ficha por dispositivo conectado, más allá de la lista actual de *Red de casa*:
+  - nombre, IP y MAC, y fabricante según la MAC;
+  - si está por cable o Wi-Fi, en qué banda y con qué señal;
+  - desde cuándo está conectado y cuándo se vio por última vez;
+  - los servicios que anuncia (mDNS, SSDP).
+- **Organizar:** ponerle nombre y dueño a cada dispositivo («Tele del living», «Celular de Mamá») y marcar los conocidos, así el aviso de equipo nuevo sólo salta con los desconocidos.
+- **Cómo:** lo que da el router (que la Central ya lee en sólo lectura) más lo que la Central descubre por su cuenta en la red. Sólo administradores, como hoy *Red de casa*.
+
 ### Menor
 - ⬜ **Últimos accesos persistentes:** hoy son los últimos 30 en memoria y se pierden al reiniciar el servicio.
 - ⬜ **Panel web:** mostrar quién administra la casa y la red del router.
