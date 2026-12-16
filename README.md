@@ -6,9 +6,9 @@ App Android que convierte un celular viejo, enchufado y conectado al Wi-Fi de ca
 
 Sirve aunque el proveedor de internet use CGNAT: no se abre ningún puerto en el router.
 
-| Activa (oscuro) | Activa (claro) | Primera vez | Vincular un celular |
-|---|---|---|---|
-| ![](screenshots/1_activa_oscuro.png) | ![](screenshots/2_activa_claro.png) | ![](screenshots/3_primera_vez.png) | ![](screenshots/4_vincular.png) |
+| Activa (oscuro) | Activa (claro) | Primera vez |
+|---|---|---|
+| ![](screenshots/1_activa_oscuro.png) | ![](screenshots/2_activa_claro.png) | ![](screenshots/3_primera_vez.png) |
 
 **Panel web de administración** (desde el navegador de cualquier equipo de la casa o de Tailscale):
 
@@ -38,6 +38,10 @@ Umbral (afuera) ──Tailscale──► Central (celular viejo en casa) ──W
 4. Abrí **Umbral** en tu celular, en el Wi-Fi de casa y con Tailscale: encuentra la Central y se une solo (el primero administra). Los demás entran con una invitación desde Umbral.
 
 Dejalo enchufado. Si tu celular tiene límite de carga (80 %), activalo: cuida la batería.
+
+En la consola de Tailscale, **desactivá el vencimiento de la clave de la Central** (*Machines › la Central › Disable key expiry*). Si vence, todos los que entran por Tailscale, invitados incluidos, se quedan sin acceso.
+
+> **Si venís de la 1.6:** la Central se actualiza sola y migra a cada miembro a una persona con sus mismos permisos y su misma clave. **Actualizala antes que Umbral** (Umbral 2.3 necesita la Central 1.7). El código QR de la Central ya no vincula celulares: se entra con una invitación desde Umbral o con el usuario.
 
 ## API (v1)
 
