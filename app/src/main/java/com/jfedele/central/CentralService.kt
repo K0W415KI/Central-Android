@@ -85,6 +85,7 @@ class CentralService : Service() {
             override suspend fun responde(e: Equipo) = Red.responde(ctx, e.ip, e.puerto)
             override suspend fun monitor(link: MonitorLink) = Monitor.consultar(link, Red.redDeCasa(ctx))
         }
+        val nombreTailscale = NombreTailscale()
         val datos = object : Datos {
             override var equipos: List<Equipo>
                 get() = almacen.equipos
@@ -108,7 +109,7 @@ class CentralService : Service() {
             override val grupo = Grupo(almacen, novedades = novedades)
             override fun datosCentral(): JSONObject = JSONObject()
                 .put("nombre", Build.MODEL ?: "Central")
-                .put("hosts", JSONArray(Red.direcciones()))
+                .put("hosts", JSONArray(Red.conNombreTailscale(Red.direcciones(), nombreTailscale::de)))
                 .put("puerto", almacen.puerto)
                 .put("pasarela", almacen.puerto + 1)
         }

@@ -134,6 +134,18 @@ object Red {
     }
 
     /** Direcciones IPv4 propias: primero Tailscale (sirve desde cualquier lado), después la de casa. */
+    /**
+     * Las direcciones con el nombre MagicDNS de la Central agregado después de su IP de Tailscale (`<ip-ts>,<nombre>,…`),
+     * si [nombreDe] lo encuentra. Es lo que va en el enlace de invitación y en el vínculo de cada celular (ver
+     * [NombreTailscale]).
+     */
+    fun conNombreTailscale(hosts: List<String>, nombreDe: (String) -> String?): List<String> {
+        val ip = hosts.firstOrNull { esTailscale(it) } ?: return hosts
+        val nombre = nombreDe(ip) ?: return hosts
+        if (nombre in hosts) return hosts
+        return hosts.toMutableList().apply { add(indexOf(ip) + 1, nombre) }
+    }
+
     fun direcciones(): List<String> {
         val todas = runCatching { NetworkInterface.getNetworkInterfaces().toList() }.getOrDefault(emptyList())
             .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
