@@ -21,9 +21,12 @@ class ApiCamarasTest {
         RespuestaOnvif(200, "<ok/>")
     }
 
-    private fun pedir(ruta: String, metodo: String = "GET", rol: Rol = Rol.CELULAR, cuerpo: String = "") = runBlocking {
+    private fun pedir(ruta: String, metodo: String = "GET", rol: Rol = Rol.CELULAR, cuerpo: String = "",
+                      permisos: Permisos = Permisos.TODOS) = runBlocking {
         val seg = ruta.trim('/').split('/')
-        api.atender(Peticion(metodo, ruta, InetAddress.getLoopbackAddress(), rol, cuerpo), seg)
+        // Con rol DISPOSITIVO, una persona de la casa con [permisos] (la Api la resuelve antes de llegar acá).
+        val acceso = if (rol == Rol.DISPOSITIVO) Acceso(Persona("p", "Mamá", permisos = permisos), Dispositivo("d", "p", "A14", "wol", "h"), true) else null
+        api.atender(Peticion(metodo, ruta, InetAddress.getLoopbackAddress(), rol, cuerpo, acceso = acceso), seg)
     }
 
     private val alta = """{"id":"cam-1","nombre":"Frente","host":"192.168.0.70"}"""
@@ -103,5 +106,9 @@ class ApiCamarasTest {
         val c = pedir("/api/v1/camaras", rol = Rol.DISPOSITIVO)!!.cuerpo.getJSONArray("camaras").getJSONObject(0)
         assertEquals("secreta-123", c.getString("contrasena"))
         assertEquals("192.168.0.70", c.getString("host"))
+        // Sin permiso para esa cámara, ni aparece ni se mueve.
+        val sinPermiso = Permisos(camaras = setOf("otra"))
+        assertEquals(0, pedir("/api/v1/camaras", rol = Rol.DISPOSITIVO, permisos = sinPermiso)!!.cuerpo.getJSONArray("camaras").length())
+        assertEquals(403, pedir("/api/v1/camaras/cam-1/onvif/ptz", "POST", Rol.DISPOSITIVO, "<x/>", sinPermiso)!!.codigo)
     }
 }

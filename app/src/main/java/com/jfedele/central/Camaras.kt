@@ -117,7 +117,7 @@ class RespuestaOnvif(val codigo: Int, val cuerpo: String)
 
 /**
  * Rutas de cámaras de la API v1 (las atiende [Api] antes que las suyas):
- *  Con cualquier clave:
+ *  Con cualquier clave (cada persona, sólo las cámaras que le permiten sus permisos):
  *  - `GET  /api/v1/camaras`                          cámaras dadas de alta y puerto de la pasarela de video.
  *  - `POST /api/v1/camaras/{id}/onvif/{servicio}`    reenvía el sobre SOAP (PTZ) a la cámara y devuelve su respuesta.
  *  Sólo con la clave de administración:
@@ -159,7 +159,7 @@ class ApiCamaras(
             if (p.metodo != "GET") Respuesta.error(405, "metodo")
             else Respuesta(
                 200,
-                JSONObject().put("pasarela", puertoPasarela()).put("camaras", JSONArray(guarda.camaras.map {
+                JSONObject().put("pasarela", puertoPasarela()).put("camaras", JSONArray(guarda.camaras.filter { p.permisos.camara(it.id) }.map {
                     // Sólo un dispositivo vinculado recibe la cámara completa (dirección y credenciales) para ir directo
                     // en casa; la clave vieja del QR sigue viendo sólo la lista.
                     if (p.rol == Rol.DISPOSITIVO) it.json() else JSONObject().put("id", it.id).put("nombre", it.nombre)
@@ -170,6 +170,7 @@ class ApiCamaras(
             when {
                 p.metodo != "POST" -> Respuesta.error(405, "metodo")
                 c == null -> Respuesta.error(404, "camara_desconocida")
+                !p.permisos.camara(c.id) -> Respuesta(403, JSONObject().put("error", "sin_permiso").put("detalle", "no tenés permiso para esta cámara"))
                 seg[2] !in SERVICIOS -> Respuesta.error(404, "servicio_desconocido")
                 else -> runCatching { onvif(c, seg[2], p.cuerpo) }.fold(
                     { Respuesta(it.codigo, it.cuerpo.toByteArray(Charsets.UTF_8), SOAP) },

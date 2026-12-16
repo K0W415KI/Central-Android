@@ -19,7 +19,7 @@ Sirve aunque el proveedor de internet use CGNAT: no se abre ningún puerto en el
 La Central **centraliza**: recibe los pedidos de los celulares y los reenvía en la red de casa, y guarda el registro de equipos y claves. Las tareas de cada sistema quedan en él: encender y ver el estado de una PC se hace desde **Umbral**; las métricas y alertas son del **Monitor del sistema**; el video, de cada cámara. Por eso ni la pantalla ni el panel tienen botón de encender ni muestran el estado de las PC.
 
 Además de reenviar, la Central:
-- lleva el **grupo de la casa**: cada celular que se une es un miembro con su propia clave; el primero administra;
+- lleva el **grupo de la casa**: personas con usuario y contraseña, cada una con sus dispositivos y sus permisos (qué equipos y cámaras ve, si ve el Monitor y dónde están los demás). El primer celular de una casa vacía se une solo y administra; los demás entran con una **invitación** de un solo uso;
 - junta **novedades** para los avisos (PC encendida, incidente crítico del Monitor, Central desenchufada o caliente, llegadas, cámaras y equipos nuevos);
 - **busca cámaras** en la red una vez por día (WS-Discovery de ONVIF y barrido del puerto 554), para que un administrador las agregue;
 - lee los equipos conectados al **router** (Sagemcom F@st), sólo lectura.
@@ -77,16 +77,37 @@ Con una sesión del panel o la clave del QR (los celulares vinculados reciben 40
 
 ### Grupo de la casa y avisos
 
-Con la clave propia de un miembro (la que recibe Umbral al unirse por `POST /api/v1/vincular`). Umbral informa dónde está con `X-Central-Lugar: casa|afuera`.
+Cada dispositivo de una persona tiene dos claves: la **completa** y la **de avisos**, que sólo sirve para `GET /api/v1/novedades` (la usa Umbral en segundo plano). Umbral informa dónde está con `X-Central-Lugar: casa|afuera`. Cada persona ve y usa sólo lo que le permiten sus permisos; sin permiso, 403 `sin_permiso`. Diseño completo en el repo de Umbral: `docs/invitaciones.md` y `docs/autenticacion.md`.
+
+**Sin clave** (sólo con `X-Central-App` y sin `Origin`; cuentan para el bloqueo por intentos):
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| GET | `/api/v1/grupo` | `{yo, administro, miembros:[{id, nombre, modelo, admin, lugar, ultimo}]}` |
-| PUT | `/api/v1/grupo/yo` | `{nombre}`: el miembro cambia su nombre |
-| PUT · DELETE | `/api/v1/grupo/{id}` | `{nombre?, admin?}` o sacarlo de la casa (sólo administradores; nunca deja la casa sin administrador: 409) |
-| GET | `/api/v1/novedades[/{id}]` | Novedades posteriores a `id` para los avisos (las de administración, sólo a administradores) |
+| POST | `/api/v1/vincular` | Sólo con la casa vacía y por Tailscale: el primer celular, que administra. Si no, 403 `necesita_invitacion` |
+| POST | `/api/v1/unirse` | `{codigo, usuario, contrasena, dispositivo}`: entra con una invitación (401 inválida, 410 usada o vencida) |
+| POST | `/api/v1/entrar` | `{usuario, contrasena, dispositivo}`: suma un dispositivo (5 fallos bloquean 15 min, cada bloqueo el doble, hasta 24 h) |
+| POST | `/api/v1/recuperar` | `{codigo, contrasena}`: contraseña nueva con un código de recuperación |
 
-Los miembros administradores pueden todo lo de `/api/v1/admin`, sin usuario ni contraseña.
+Las tres primeras devuelven `{clave, claveAvisos, persona, central}`.
+
+**Con la clave de un dispositivo:**
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/api/v1/grupo` | `{yo, administro, tieneUsuario, permisos, miembros:[{id, nombre, modelo, admin, lugar, ultimo}]}` (sin permiso de presencia, sin `lugar`; los administradores ven además usuario, permisos y dispositivos) |
+| PUT · DELETE | `/api/v1/grupo/yo` | `{nombre}` / irse de la casa |
+| POST | `/api/v1/grupo/yo/usuario` | `{usuario, contrasena}`: crea su usuario (quienes vienen de antes de la 1.7) |
+| PUT | `/api/v1/grupo/yo/contrasena` | `{actual, nueva}` |
+| GET · DELETE | `/api/v1/grupo/yo/dispositivos[/{id}]` | Sus dispositivos / sacar uno |
+| POST | `/api/v1/grupo/yo/avisos` | Clave de avisos para este dispositivo (los de antes de la 1.7) |
+| GET · POST | `/api/v1/grupo/invitaciones` | Pendientes / nueva `{nombre, admin, permisos, venceHoras}` → `{codigo, enlace}` (administradores; hasta 10 pendientes) |
+| DELETE | `/api/v1/grupo/invitaciones/{id}` | Revoca una invitación (administradores) |
+| PUT · DELETE | `/api/v1/grupo/{id}` | `{nombre?, admin?, permisos?}` o sacarla de la casa (administradores; nunca deja la casa sin administrador: 409) |
+| POST | `/api/v1/grupo/{id}/recuperacion` | Código de recuperación de contraseña, vence en 48 h (administradores) |
+| DELETE | `/api/v1/grupo/{id}/dispositivos/{id}` | Saca un dispositivo de esa persona (administradores) |
+| GET | `/api/v1/novedades[/{id}]` | Novedades posteriores a `id` que la persona puede ver, y `yo` |
+
+`permisos`: `{equipos: "todos" | [ids], monitor, camaras: "todas" | [ids], presencia}`. Las personas administradoras tienen todos y pueden todo lo de `/api/v1/admin` con su clave completa.
 
 ### Router (sólo lectura)
 
@@ -134,7 +155,8 @@ Requiere JDK 17+ y Android SDK 35. Se firma con la misma clave fija que Umbral (
 | `Red.kt` / `Monitor.kt` | Magic packet por el Wi-Fi real (no la VPN), chequeo por TCP y consulta al Monitor |
 | `Equipos.kt` / `Vinculo.kt` | Equipos guardados, código del Monitor y QR de vínculo |
 | `MainActivity.kt` | Pantalla de la Central |
-| `Dispositivos.kt` | Grupo de la casa: miembros, administradores y presencia |
+| `Grupo.kt` | Grupo de la casa: personas, dispositivos, permisos, invitaciones, recuperación y presencia |
+| `Contrasenas.kt` | Contraseñas (PBKDF2), claves y códigos al azar |
 | `Novedades.kt` | Novedades para los avisos y el vigilante que las genera |
 | `Descubrir.kt` · `Camaras.kt` · `Pasarela.kt` | Búsqueda de cámaras, alta con verificación y pasarela de video |
 | `Router.kt` | Router Sagemcom en sólo lectura (XMO) |

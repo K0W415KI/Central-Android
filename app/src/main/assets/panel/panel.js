@@ -367,16 +367,15 @@ async function quitarCamara(c) {
 function pintarDispositivos(lista) {
   const ul = $("dispositivos");
   ul.replaceChildren();
-  if (!lista.length) { ul.append(el("li", "suave", "Ninguno vinculado solo todavía.")); return; }
-  const nombres = { wol: "Wake on LAN", camaras: "Cámaras" };
+  if (!lista.length) { ul.append(el("li", "suave", "Ningún dispositivo de la casa todavía.")); return; }
   for (const d of lista) {
     const li = el("li");
     const que = el("div", "que");
-    que.append(el("div", null, `${d.nombre} · ${nombres[d.app] || d.app}`));
+    que.append(el("div", null, `${d.nombre} · ${d.modelo}`));
     que.append(el("small", null, `Vinculado ${fecha(d.creado)} · último uso ${fecha(d.ultimo)}`));
     const b = el("button", "peligro", "Revocar");
     b.addEventListener("click", async () => {
-      if (!confirm(`¿Revocar ${d.nombre} (${nombres[d.app] || d.app})? Va a tener que volver a vincularse.`)) return;
+      if (!confirm(`¿Sacar ${d.modelo} de ${d.nombre}? Ese dispositivo deja de entrar; con su usuario puede volver a sumarlo.`)) return;
       try { await api("DELETE", `/api/v1/admin/dispositivos/${encodeURIComponent(d.id)}`); avisar("Revocado.", true); cargar(); }
       catch (e) { avisar(`No se pudo revocar: ${e.message}`); }
     });

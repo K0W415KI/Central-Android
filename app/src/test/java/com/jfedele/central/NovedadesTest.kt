@@ -13,6 +13,11 @@ class NovedadesTest {
     private var ahora = 1_000_000L
     private val novedades = Novedades(object : GuardaNovedades { override var novedades: String? = null }) { ahora }
     private fun tipos() = novedades.lista().map { it.tipo }
+    private val comun = Persona("p", "Juan")
+    private fun guardaGrupo() = object : GuardaGrupo {
+        override var grupo: String? = null
+        override var dispositivos: String? = null
+    }
 
     @Test fun numeraYSilenciaLoRepetido() {
         assertEquals(1L, novedades.anotar("a", "A", "")!!.id)
@@ -20,7 +25,7 @@ class NovedadesTest {
         assertNull(novedades.anotar("b", "B", "", clave = "x", silencioMs = 60_000))        // repetido enseguida
         ahora += 61_000
         assertNotNull(novedades.anotar("b", "B", "", clave = "x", silencioMs = 60_000))
-        assertEquals(listOf(2L, 3L), novedades.desde(1, administra = false).map { it.id })
+        assertEquals(listOf(2L, 3L), novedades.desde(1, comun).map { it.id })
         repeat(Novedades.MAX + 5) { novedades.anotar("n", "N", "") }
         assertEquals(Novedades.MAX, novedades.lista().size)                               // guarda sólo las últimas
         assertEquals(Novedades.MAX + 8L, novedades.ultimo())
@@ -29,8 +34,19 @@ class NovedadesTest {
     @Test fun lasDeAdministracionSoloLasVenLosAdministradores() {
         novedades.anotar("camara_encontrada", "Cámara nueva", "", soloAdmin = true)
         novedades.anotar("pc_encendida", "PC", "")
-        assertEquals(listOf("pc_encendida"), novedades.desde(0, administra = false).map { it.tipo })
-        assertEquals(2, novedades.desde(0, administra = true).size)
+        assertEquals(listOf("pc_encendida"), novedades.desde(0, comun).map { it.tipo })
+        assertEquals(2, novedades.desde(0, comun.copy(admin = true)).size)
+        assertEquals(2, novedades.desde(0, null).size)                                  // el panel
+    }
+
+    @Test fun lasDeAlguienYLasDeUnEquipoSoloLasVeQuienCorresponde() {
+        novedades.anotar("dispositivo_nuevo", "Entraste desde otro celular", "", para = "mama")
+        novedades.anotar("pc_encendida", "PC", "", objeto = "pc:pc")
+        novedades.anotar("llego", "Juan llegó", "", objeto = Novedad.LUGAR)
+        val mama = Persona("mama", "Mamá", permisos = Permisos(equipos = emptySet(), presencia = false))
+        assertEquals(listOf("dispositivo_nuevo"), novedades.desde(0, mama).map { it.tipo })
+        assertEquals(listOf("pc_encendida", "llego"), novedades.desde(0, comun).map { it.tipo })
+        assertEquals(listOf("pc_encendida", "llego"), novedades.desde(0, null).map { it.tipo })   // el panel no ve las de alguien
     }
 
     @Test fun elVigilanteAvisaSoloLoQueCambia() {
@@ -59,21 +75,21 @@ class NovedadesTest {
     }
 
     @Test fun llegadasYMiembrosNuevos() {
-        val grupo = Dispositivos(object : GuardaDispositivos { override var dispositivos: String? = null }, { ahora }, novedades)
-        val (d, _) = grupo.vincular("moto g7", "wol")
+        val grupo = Grupo(guardaGrupo(), { ahora }, novedades, iteraciones = 1_000)
+        val alta = grupo.vincular("moto g7", "wol").getOrThrow()
         assertEquals(listOf("miembro_nuevo"), tipos())
-        grupo.presente(d.id, "afuera")                 // primer dato: no es una llegada ni una salida
+        grupo.presente(alta.dispositivo.id, "afuera")   // primer dato: no es una llegada ni una salida
         assertEquals(1, tipos().size)
         ahora += 120_000
-        grupo.presente(d.id, "casa")
+        grupo.presente(alta.dispositivo.id, "casa")
         assertEquals("moto g7 llegó a casa", novedades.lista().last().titulo)
-        assertEquals(d.id, novedades.lista().last().miembro)
+        assertEquals(alta.persona.id, novedades.lista().last().miembro)
+        assertEquals(Novedad.LUGAR, novedades.lista().last().objeto)
     }
 
     @Test fun laApiLasEntregaSoloAMiembros() {
-        val guarda = object : GuardaDispositivos { override var dispositivos: String? = null }
-        val grupo = Dispositivos(guarda, { ahora }, novedades)
-        val (_, clave) = grupo.vincular("moto g7", "wol")
+        val grupo = Grupo(guardaGrupo(), { ahora }, novedades, iteraciones = 1_000)
+        val clave = grupo.vincular("moto g7", "wol").getOrThrow().clave
         novedades.anotar("camara_encontrada", "Cámara", "", soloAdmin = true)
         val datos = object : Datos {
             override var equipos: List<Equipo> = emptyList()
@@ -90,7 +106,7 @@ class NovedadesTest {
             override suspend fun buscarActualizacion() = JSONObject()
             override fun instalarActualizacion() {}
             override fun actualizarSola(si: Boolean) {}
-            override val dispositivos = grupo
+            override val grupo = grupo
             override fun datosCentral() = JSONObject()
             override val novedades = this@NovedadesTest.novedades
         }

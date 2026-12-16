@@ -20,8 +20,8 @@ import kotlinx.coroutines.launch
  *
  * Protocolo (una conexión por stream):
  *  1. El celular abre TCP al puerto de la pasarela y manda una línea: `CAMARA/1 <id> <clave>\r\n`.
- *  2. La Central revisa que venga de casa o de Tailscale, la clave (la de los celulares vinculados) y que la cámara esté
- *     dada de alta. Abre TCP a la cámara (puerto RTSP) con un Socket común — sin atarlo al Wi-Fi, que con Tailscale
+ *  2. La Central revisa que venga de casa o de Tailscale, la clave (la completa de un dispositivo de la casa, o la del QR),
+ *     que la cámara esté dada de alta y que esa clave tenga permiso para verla. Abre TCP a la cámara (puerto RTSP) con un Socket común — sin atarlo al Wi-Fi, que con Tailscale
  *     activo Android no permite.
  *  3. Responde `OK\r\n` (o `ERROR <motivo>\r\n` y corta) y desde ahí copia bytes en los dos sentidos, sin mirarlos.
  *
@@ -36,6 +36,8 @@ class Pasarela(
     private val permitida: (InetAddress) -> Boolean = Red::permitida,
     private val reloj: () -> Long = System::currentTimeMillis,
     private val maxConexiones: Int = 6,
+    /** Si esa clave puede ver esa cámara (clave, id de la cámara): la de avisos no, y cada persona sólo las suyas. */
+    private val puedeVer: (String, String) -> Boolean = { _, _ -> true },
 ) {
     private var socket: ServerSocket? = null
     private var scope: CoroutineScope? = null
@@ -87,6 +89,7 @@ class Pasarela(
             return responder(salida, "ERROR clave")
         }
         val camara = camaras().firstOrNull { it.id == partes[1] } ?: return responder(salida, "ERROR camara_desconocida")
+        if (!puedeVer(partes[2], camara.id)) return responder(salida, "ERROR sin_permiso")
         if (activas.incrementAndGet() > maxConexiones) {
             activas.decrementAndGet()
             return responder(salida, "ERROR ocupada")

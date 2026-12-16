@@ -36,13 +36,17 @@ class PasarelaTest {
                 }
             }
         }
-        val cams = listOf(CamaraCentral("frente", "Frente", "127.0.0.1", puertoRtsp = camara.localPort))
+        val cams = listOf(
+            CamaraCentral("frente", "Frente", "127.0.0.1", puertoRtsp = camara.localPort),
+            CamaraCentral("patio", "Patio", "127.0.0.1", puertoRtsp = camara.localPort),
+        )
         pasarela = Pasarela(
             puerto = 0,
             autenticar = { if (it == "clave-celular") Rol.CELULAR else null },
             camaras = { cams },
             alConectar = { _, rol, c -> synchronized(conexiones) { conexiones += rol to c.id } },
             permitida = { desdeCasa },
+            puedeVer = { _, camara -> camara != "patio" },
         )
         pasarela.iniciar()
     }
@@ -82,6 +86,13 @@ class PasarelaTest {
     fun `solo camaras dadas de alta`() {
         val (s, r) = abrir("CAMARA/1 192.168.0.1 clave-celular")
         s.use { assertEquals("ERROR camara_desconocida", r.readLine()) }
+    }
+
+    @Test
+    fun `sin permiso para esa camara no conecta`() {
+        val (s, r) = abrir("CAMARA/1 patio clave-celular")
+        s.use { assertEquals("ERROR sin_permiso", r.readLine()) }
+        assertTrue(conexiones.isEmpty())
     }
 
     @Test

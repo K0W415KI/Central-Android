@@ -4,8 +4,6 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
 
 /** Dónde se guardan el usuario del panel, el hash de su contraseña y las sesiones abiertas. */
 interface GuardaCuenta {
@@ -75,26 +73,9 @@ class Cuenta(
         g.sesiones = o.toString()
     }
 
-    private fun hash(contrasena: String): String {
-        val sal = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val h = pbkdf2(contrasena, sal, iteraciones)
-        val b64 = Base64.getEncoder()
-        return "pbkdf2$${iteraciones}$${b64.encodeToString(sal)}$${b64.encodeToString(h)}"
-    }
+    private fun hash(contrasena: String): String = Contrasenas.hash(contrasena, iteraciones)
 
-    private fun verificar(contrasena: String, guardado: String): Boolean {
-        val p = guardado.split('$')
-        if (p.size != 4 || p[0] != "pbkdf2") return false
-        val iter = p[1].toIntOrNull() ?: return false
-        val b64 = Base64.getDecoder()
-        val esperado = runCatching { b64.decode(p[3]) }.getOrNull() ?: return false
-        val sal = runCatching { b64.decode(p[2]) }.getOrNull() ?: return false
-        return MessageDigest.isEqual(pbkdf2(contrasena, sal, iter), esperado)
-    }
-
-    private fun pbkdf2(contrasena: String, sal: ByteArray, iter: Int): ByteArray =
-        SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            .generateSecret(PBEKeySpec(contrasena.toCharArray(), sal, iter, 256)).encoded
+    private fun verificar(contrasena: String, guardado: String): Boolean = Contrasenas.verificar(contrasena, guardado)
 
     companion object {
         private const val HORA = 3_600_000L
