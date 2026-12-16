@@ -165,6 +165,10 @@ interface GuardaGrupo {
     var grupo: String?
     /** La lista de dispositivos de las versiones anteriores a la 1.7 (una por miembro): se migra una vez. */
     var dispositivos: String?
+    /** Copia de [grupo] cuando no se pudo leer, para no perderlo (ver [Grupo.ilegible]). */
+    var grupoIlegible: String?
+        get() = null
+        set(@Suppress("UNUSED_PARAMETER") v) {}
 }
 
 /**
@@ -184,26 +188,46 @@ class Grupo(
 ) {
     private data class Estado(val personas: List<Persona>, val dispositivos: List<Dispositivo>, val codigos: List<Codigo>)
 
+    /**
+     * El grupo guardado no se pudo leer (por ejemplo, una escritura cortada). No es una casa vacía: no se reconoce a
+     * nadie, `/vincular` contesta 503 [GRUPO_ILEGIBLE] (si no, el primero que llegara por Tailscale pasaría a
+     * administrar), no se escribe nada encima del original y se guarda una copia del texto en
+     * [GuardaGrupo.grupoIlegible]. El panel lo muestra (`grupoIlegible` en `/api/v1/admin/central`). Si el texto
+     * vuelve a poder leerse, todo sigue como antes.
+     */
+    @Volatile var ilegible: Boolean = false
+        private set
+
     // ---------------------------------------------------------------- lectura y escritura
 
     private fun leer(): Estado {
         val texto = g.grupo
         if (texto == null) {
+            ilegible = false
             val migrado = migrar(g.dispositivos)
             if (migrado.personas.isNotEmpty()) guardar(migrado)
             return migrado
         }
-        return runCatching {
+        val leido = runCatching {
             val o = JSONObject(texto)
             fun <T> lista(campo: String, f: (JSONObject) -> T): List<T> {
                 val a = o.optJSONArray(campo) ?: JSONArray()
                 return (0 until a.length()).mapNotNull { runCatching { f(a.getJSONObject(it)) }.getOrNull() }
             }
             Estado(lista("personas", Persona::desde), lista("dispositivos", Dispositivo::desde), lista("codigos", Codigo::desde))
-        }.getOrDefault(Estado(emptyList(), emptyList(), emptyList())).conAdministrador()
+        }.getOrNull()
+        if (leido == null) {
+            if (g.grupoIlegible != texto) g.grupoIlegible = texto
+            ilegible = true
+            return Estado(emptyList(), emptyList(), emptyList())
+        }
+        ilegible = false
+        return leido.conAdministrador()
     }
 
     private fun guardar(e: Estado) {
+        // Con el grupo ilegible no se escribe nada: pisaría el original (que quizás se pueda arreglar).
+        if (ilegible) throw FalloGrupo(GRUPO_ILEGIBLE, DETALLE_GRUPO_ILEGIBLE)
         g.grupo = JSONObject()
             .put("personas", JSONArray(e.personas.map { it.json() }))
             .put("dispositivos", JSONArray(e.dispositivos.map { it.json() }))
@@ -250,6 +274,9 @@ class Grupo(
     @Synchronized fun dispositivosDe(persona: String): List<Dispositivo> = leer().dispositivos.filter { it.persona == persona }
     @Synchronized fun vacia(): Boolean = leer().personas.isEmpty()
 
+    /** Si el grupo guardado se puede leer (ver [ilegible]). */
+    @Synchronized fun legible(): Boolean { leer(); return !ilegible }
+
     /** Invitaciones sin usar y sin vencer. */
     @Synchronized
     fun invitaciones(): List<Codigo> = leer().codigos.filter { it.tipo == Codigo.INVITACION && it.usado == null && it.vence > reloj() }
@@ -295,6 +322,7 @@ class Grupo(
     @Synchronized
     fun vincular(modelo: String, app: String, usuario: String? = null, contrasena: String? = null): Result<Alta> = runCatching {
         val e = leer()
+        if (ilegible) throw FalloGrupo(GRUPO_ILEGIBLE, DETALLE_GRUPO_ILEGIBLE)
         if (e.personas.isNotEmpty()) throw FalloGrupo(NECESITA_INVITACION, "la casa ya tiene miembros: pedile una invitación a un administrador")
         val cred = if (usuario != null || contrasena != null) credenciales(e, usuario.orEmpty(), contrasena.orEmpty()) else null
         val m = limpiarModelo(modelo)
@@ -660,6 +688,8 @@ class Grupo(
         const val DEMASIADAS_INVITACIONES = "demasiadas_invitaciones"
         const val DATOS_INVALIDOS = "datos_invalidos"
         const val SOLO_ADMINISTRACION = "solo_administracion"
+        const val GRUPO_ILEGIBLE = "grupo_ilegible"
+        const val DETALLE_GRUPO_ILEGIBLE = "la Central no pudo leer las personas de la casa: no entra nadie hasta resolverlo (se guardó una copia)"
         const val DETALLE_ULTIMO_ADMIN = "la casa necesita al menos un administrador: nombrá a otro antes"
 
         private const val HORA = 3_600_000L

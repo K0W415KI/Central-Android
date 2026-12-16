@@ -114,6 +114,11 @@ class Almacen(context: Context) : GuardaCuenta, GuardaGrupo, GuardaNovedades, Gu
         get() = prefs.getString("grupo", null)
         set(v) { prefs.edit().putString("grupo", v).commit() }
 
+    /** Copia del grupo cuando no se pudo leer (ver Grupo.ilegible): se guarda aparte para no perderlo. */
+    override var grupoIlegible: String?
+        get() = prefs.getString("grupoIlegible", null)
+        set(v) { prefs.edit().putString("grupoIlegible", v).commit() }
+
     /** Miembros de las versiones anteriores: se migran a [grupo] la primera vez y quedan como estaban. */
     override var dispositivos: String?
         get() = prefs.getString("dispositivos", null)

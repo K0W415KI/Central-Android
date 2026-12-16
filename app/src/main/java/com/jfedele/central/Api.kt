@@ -340,6 +340,8 @@ class Api(
         )
     }
 
+    private fun grupoIlegible() = Respuesta(503, JSONObject().put("error", Grupo.GRUPO_ILEGIBLE).put("detalle", Grupo.DETALLE_GRUPO_ILEGIBLE))
+
     private fun sinPermiso() = Respuesta(403, JSONObject().put("error", "sin_permiso").put("detalle", "no tenés permiso para esto"))
 
     private fun fallo(e: Throwable): Respuesta {
@@ -351,6 +353,7 @@ class Api(
             Grupo.CODIGO_USADO, Grupo.CODIGO_VENCIDO -> 410
             Grupo.CONTRASENA_ACTUAL, Grupo.NECESITA_INVITACION, Grupo.SOLO_ADMINISTRACION -> 403
             Grupo.SIN_USUARIO -> 409
+            Grupo.GRUPO_ILEGIBLE -> 503
             else -> 400
         }
         val o = JSONObject().put("error", f.codigo).put("detalle", f.message ?: "")
@@ -373,7 +376,7 @@ class Api(
         seg == listOf("actualizacion", "instalar") ->
             if (p.metodo != "POST") Respuesta.error(405, "metodo")
             else { datos.instalarActualizacion(); Respuesta(202, datos.actualizacion()) }
-        seg == listOf("central") -> soloGet(p) { Respuesta(200, datos.info()) }
+        seg == listOf("central") -> soloGet(p) { Respuesta(200, datos.info().put("grupoIlegible", !datos.grupo.legible())) }
         seg == listOf("equipos") -> when (p.metodo) {
             "GET" -> Respuesta(200, JSONObject().put("equipos", JSONArray(datos.equipos.map { configuracion(it) })))
             "POST" -> alta(p.json())
@@ -451,6 +454,8 @@ class Api(
             "GET" -> Respuesta(200, JSONObject().put("hayUsuario", c.hayUsuario || g.hayAdministradorConUsuario()))
             "POST" -> {
                 val o = p.json() ?: return invalido("el cuerpo no es JSON")
+                // Con el grupo ilegible no se sabe quién administra: ni las personas ni la cuenta única de antes.
+                if (!g.legible()) return grupoIlegible()
                 val usuario = o.optString("usuario")
                 val contrasena = o.optString("contrasena")
                 val recordar = o.optBoolean("recordar")
@@ -532,6 +537,7 @@ class Api(
      */
     private fun cambiarUsuario(p: Peticion): Respuesta {
         val o = p.json() ?: return invalido("el cuerpo no es JSON")
+        if (!datos.grupo.legible()) return grupoIlegible()
         val c = datos.cuenta
         val g = datos.grupo
         val persona = if (p.rol == Rol.PANEL) p.credencial?.let { c.personaDe(it) } else null

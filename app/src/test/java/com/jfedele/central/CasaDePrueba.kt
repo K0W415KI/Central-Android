@@ -70,6 +70,7 @@ class CasaDePrueba(
     val guardaGrupo = object : GuardaGrupo {
         override var grupo: String? = grupoJson
         override var dispositivos: String? = dispositivosViejos
+        override var grupoIlegible: String? = null
     }
     val guardaCuenta = object : GuardaCuenta {
         override var usuario: String? = null

@@ -200,6 +200,7 @@ function pintarSalud(i) {
   const s = i.salud || {};
   const b = i.bateria || {};
   const problemas = [];
+  if (i.grupoIlegible) problemas.push(["grave", "La Central no pudo leer las personas de la casa: nadie puede entrar, unirse ni vincularse hasta resolverlo. Guardó una copia de lo que había; no la reinstales ni borres sus datos."]);
   if (s.desbloqueado === false) problemas.push(["grave", "El celular se reinició y nadie puso el PIN: la Central atiende en casa, pero Tailscale no arranca hasta desbloquearlo."]);
   if (s.tailscale === false) problemas.push(["grave", "Tailscale no está conectado: desde afuera no se llega a la Central."]);
   if (s.wifi === false) problemas.push(["grave", "El celular no está en el Wi-Fi de casa: no puede encender las PC."]);

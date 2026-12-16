@@ -111,6 +111,8 @@ Las tres primeras devuelven `{clave, claveAvisos, persona, central}`.
 | DELETE | `/api/v1/grupo/{id}/dispositivos/{id}` | Saca un dispositivo de esa persona (administradores) |
 | GET | `/api/v1/novedades[/{id}]` | Novedades posteriores a `id` que la persona puede ver, y `yo` |
 
+**Grupo ilegible.** Si lo guardado de las personas no se puede leer (por ejemplo, una escritura cortada), la Central no lo toma como una casa vacía: no reconoce a nadie, `/vincular` contesta 503 `grupo_ilegible` (igual que entrar al panel o crear su cuenta), no escribe encima del original, guarda una copia aparte (`grupoIlegible`) y el panel lo muestra en «Este celular». Si el texto vuelve a poder leerse, sigue todo como antes.
+
 `permisos`: `{equipos: "todos" | [ids], monitor, camaras: "todas" | [ids], presencia}`. Las personas administradoras tienen todos y pueden todo lo de `/api/v1/admin` con su clave completa.
 
 ### Router (sólo lectura)
