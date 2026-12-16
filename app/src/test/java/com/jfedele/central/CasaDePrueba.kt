@@ -36,6 +36,8 @@ class CasaDePrueba(
     private val puertoAnunciado: Int? = null,
     /** Cada credencial que llega y con qué rol se la reconoció (null: no sirvió). */
     private val alAutenticar: (String, Rol?) -> Unit = { _, _ -> },
+    /** `Host` aceptados (el de la Central; para un emulador, que llega como `10.0.2.2`, hay que sumarlo). */
+    private val hostPermitido: (String) -> Boolean = { Red.hostPermitido(it) },
 ) {
     class Reloj(@Volatile var ahora: Long = 1_700_000_000_000L) { fun avanzar(ms: Long) { ahora += ms } }
 
@@ -124,6 +126,7 @@ class CasaDePrueba(
         puerto, autenticar, { p -> api.atender(p.desde(ip)) },
         publico = { p -> (if (p.metodo == "GET") archivoPanel(p.ruta) else null) ?: api.publico(p.desde(ip)) },
         reloj = { relojServidor.ahora },
+        hostPermitido = hostPermitido,
     ).also { it.iniciar() }
 
     private fun archivoPanel(ruta: String): Respuesta? {
