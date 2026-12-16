@@ -21,9 +21,18 @@ Regla de diseño: la Central sólo centraliza y reenvía; cada tarea queda en su
 - Si la placa de la PC se cuelga al encender por Wake on LAN, un enchufe inteligente con «AC BACK: Always On» en el BIOS sirve de plan B.
 
 ## Seguridad
-- ⬜ **Clave del QR de los celulares:** entra sin persona y ve todo, sin permisos. Desactivarla cuando todos usen Umbral 2.3.
+- ✅ **Clave del QR de los celulares:** desde la 1.7 no se acepta (API 401, pasarela `ERROR clave`); la de administración del QR ya no tiene permisos de persona (ver `Credenciales.kt`).
 - ⬜ **Clave de administración del QR:** con usuario y contraseña creados sólo sirve para crearlos o recuperarlos. Permitir desactivarla mientras haya usuario.
-- ⬜ **Clave de celulares del QR:** cuando todos los celulares usen clave propia, ofrecer desactivarla desde la administración.
+
+## QA 2.3/1.7
+Menores del informe de QA de Umbral 2.3 y la Central 1.7 (`docs/qa/informe-2.3-central-1.7.md` en el repo de Umbral). B3, M1, M2 y M4 ya están corregidos.
+- ⬜ **m1. Cuenta única vieja sin heredera** (`Api.kt` `/sesion`, `panel.js` `pintarCuenta`): si el administrador creó antes su usuario en Umbral, la cuenta única del panel nunca pasa a nadie. `Panel.Casa` da «Usuario o contraseña incorrectos.» sin explicar por qué, y con el QR el panel dice «Es el mismo usuario y contraseña que usás en Umbral», que es falso. Avisar que esa cuenta quedó vieja (o borrarla cuando ya hay administradores con usuario) y no mostrar ese texto.
+- ⬜ **m3. `/vincular` sin usuario** (`Grupo.vincular`): el primer celular de una casa vacía puede quedar administrando sin usuario ni contraseña (lo crea después desde Casa). El diseño pide que `/vincular` también los pida; exigirlos cuando la app es 2.3 o posterior.
+- ⬜ **m4. Novedades de invitaciones y dispositivos** (`Grupo.unirse`, `Grupo.entrar`): falta `invitacion_usada` (sólo para administradores; hoy se anota `miembro_nuevo` para todos), y `dispositivo_nuevo` no les llega a los otros administradores si la persona que entra es administradora.
+- ⬜ **m5. Nombre MagicDNS en el enlace de invitación** (`Api.enlaceInvitacion`): el enlace trae sólo IP (`h=<ip-ts>,…`). Sumar el nombre `*.ts.net` de la Central como respaldo por si cambia la IP de Tailscale en el tailnet del invitado.
+- ⬜ **m8. Invitaciones vencidas** (`Grupo.codigoValido`, `Grupo.limpiar`): sólo se borran al crear otra invitación o un código de recuperación, así que una vencida contesta 410 `codigo_vencido` o 401 `codigo_invalido` según si ya se limpió. El diseño dice que se borra sola y la nombra `invitacion_vencida`. Unificar el código (la app ya maneja los dos).
+- ✅ **m6.** «probá después de las 12:43 p. m..»: el texto desapareció con M1 (el panel ya no dice hasta cuándo está bloqueado un usuario).
+- ⬜ **Resolver un grupo ilegible (M4):** hoy la Central queda cerrada hasta que el texto vuelva a poder leerse y guarda una copia en `grupoIlegible`. Falta cómo salir desde la Central: intentar reparar la copia, o empezar de cero a propósito (con confirmación en la pantalla de la Central).
 
 ## Ideas
 ### ⬜ Luces y enchufes Tuya (control local)
