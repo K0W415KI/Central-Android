@@ -50,16 +50,49 @@ class Cuenta(
         val claveOk = if (guardado != null) verificar(contrasena, guardado) else { hash(contrasena); false }
         val usuarioOk = MessageDigest.isEqual(usuario.trim().toByteArray(), (g.usuario ?: "").toByteArray())
         if (!claveOk || !usuarioOk) return null
+        return nuevaSesion(null, recordar)
+    }
+
+    /** Sesión del panel de una persona administradora (la contraseña ya la verificó el [Grupo]). */
+    @Synchronized
+    fun entrarComo(persona: String, recordar: Boolean): Sesion = nuevaSesion(persona, recordar)
+
+    private fun nuevaSesion(persona: String?, recordar: Boolean): Sesion {
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
         val vence = reloj() + if (recordar) 30L * DIA else 12L * HORA
-        guardarSesiones(sesiones().put(sha256(token), vence))
+        val valor: Any = if (persona == null) vence else JSONObject().put("vence", vence).put("persona", persona)
+        guardarSesiones(sesiones().put(sha256(token), valor))
         return Sesion(token, vence)
     }
 
     @Synchronized
-    fun valida(token: String): Boolean {
-        val vence = sesiones().optLong(sha256(token), 0L)
-        return vence > reloj()
+    fun valida(token: String): Boolean = vence(sesiones(), sha256(token)) > reloj()
+
+    /** De qué persona es la sesión (null: la cuenta única de antes, o un token que no existe). */
+    @Synchronized
+    fun personaDe(token: String): String? =
+        (sesiones().opt(sha256(token)) as? JSONObject)?.optString("persona")?.ifBlank { null }
+
+    /** Cierra todas las sesiones del panel de una persona (cambió la contraseña o dejó de administrar). */
+    @Synchronized
+    fun cerrarDe(persona: String) {
+        val o = sesiones()
+        o.keys().asSequence().toList().forEach { if ((o.opt(it) as? JSONObject)?.optString("persona") == persona) o.remove(it) }
+        guardarSesiones(o)
+    }
+
+    /** El hash de la contraseña de la cuenta única, para pasarla a una persona administradora. */
+    @Synchronized
+    fun hashGuardado(): String? = g.contrasena
+
+    /** Borra la cuenta única (ya pasó a una persona) y sus sesiones; las de las personas siguen. */
+    @Synchronized
+    fun olvidar() {
+        g.usuario = null
+        g.contrasena = null
+        val o = sesiones()
+        o.keys().asSequence().toList().forEach { if (o.opt(it) !is JSONObject) o.remove(it) }
+        guardarSesiones(o)
     }
 
     @Synchronized
@@ -69,8 +102,15 @@ class Cuenta(
 
     private fun guardarSesiones(o: JSONObject) {
         val ahora = reloj()
-        o.keys().asSequence().toList().forEach { if (o.optLong(it) <= ahora) o.remove(it) }
+        o.keys().asSequence().toList().forEach { if (vence(o, it) <= ahora) o.remove(it) }
         g.sesiones = o.toString()
+    }
+
+    /** Las sesiones de antes guardan sólo el vencimiento; las de una persona, `{vence, persona}`. */
+    private fun vence(o: JSONObject, clave: String): Long = when (val v = o.opt(clave)) {
+        is JSONObject -> v.optLong("vence")
+        null -> 0L
+        else -> o.optLong(clave, 0L)
     }
 
     private fun hash(contrasena: String): String = Contrasenas.hash(contrasena, iteraciones)

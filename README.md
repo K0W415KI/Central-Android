@@ -54,11 +54,13 @@ La clave del Monitor de cada PC queda en la Central y nunca viaja al celular.
 
 ### Panel de administración
 
-Desde cualquier navegador de la casa (`http://<ip de casa>:47812`) o con Tailscale (`http://<ip 100.x>:47812`) se entra con **usuario y contraseña**. La primera vez se crean con el QR de **Administrar desde otro equipo** en la Central (prueba de que se tiene el celular en la mano): trae `http://<ip>:47812/#clave=…`; la clave va en el fragmento (`#`), que el navegador no manda al servidor, y el panel la borra de la barra.
+Desde cualquier navegador de la casa (`http://<ip de casa>:47812`) o con Tailscale (`http://<ip 100.x>:47812`) entran **las personas que administran la casa, con su usuario y contraseña de Umbral**. Antes de que haya administradores con usuario (una Central recién instalada), se usa una cuenta propia del panel que se crea con el QR de **Administrar desde otro equipo** en la Central (prueba de que se tiene el celular en la mano): trae `http://<ip>:47812/#clave=…`; la clave va en el fragmento (`#`), que el navegador no manda al servidor, y el panel la borra de la barra.
 
+- **Desde la 1.7** la cuenta única de antes pasa sola, la primera vez que se entra con ella, a la persona administradora más antigua que todavía no tiene usuario (con el mismo usuario y contraseña), y deja de existir.
 - La contraseña se guarda como PBKDF2-HMAC-SHA256 con sal; la sesión es un token al azar del que se guarda sólo el SHA-256 (12 h, o 30 días con *Recordar en este equipo*).
-- Los inicios de sesión fallidos cuentan para el bloqueo de 10 por minuto.
-- Cambiarla desde el panel pide la actual y cierra todas las sesiones.
+- Los inicios de sesión fallidos cuentan para el bloqueo de 10 por minuto por dirección y para el bloqueo del usuario (5 fallos: 15 minutos, cada vez el doble).
+- Cambiarla desde el panel cambia la de Umbral, pide la actual y cierra las sesiones del panel de esa persona. Sacar a una persona o quitarle la administración cierra su panel enseguida.
+- **Si el último administrador olvida la contraseña:** con el QR de la Central se restablece sin la actual (`POST /api/v1/admin/usuario` con la clave de administración).
 
 Con una sesión del panel o la clave del QR (los celulares vinculados reciben 403 en estas rutas):
 

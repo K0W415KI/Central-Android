@@ -358,6 +358,51 @@ class Grupo(
         nueva
     }
 
+    // ---------------------------------------------------------------- panel web
+
+    /** Si alguna persona administradora ya tiene usuario: desde ahí el panel se entra con esos usuarios. */
+    @Synchronized
+    fun hayAdministradorConUsuario(): Boolean = leer().personas.any { it.admin && it.usuario != null && it.hash != null }
+
+    /** Usuario y contraseña de una persona administradora, con el mismo bloqueo por intentos que [entrar]. */
+    @Synchronized
+    fun verificarAdministrador(usuario: String, contrasena: String): Result<Persona> = runCatching {
+        val p = verificar(leer(), usuario, contrasena)
+        if (!p.admin) throw FalloGrupo(SOLO_ADMINISTRACION, "el panel es sólo para quienes administran la casa")
+        p
+    }
+
+    /**
+     * La cuenta única del panel (anterior a la 1.7) pasa a la persona administradora más antigua que todavía no tiene
+     * usuario, con el mismo usuario y la misma contraseña. Null si no hay a quién pasarla o el usuario ya está tomado.
+     */
+    @Synchronized
+    fun adoptarCuentaPanel(usuario: String, hash: String): Persona? {
+        val e = leer()
+        val u = usuario.trim().lowercase()
+        if (!USUARIO.matches(u) || e.personas.any { it.usuario == u }) return null
+        val p = e.personas.filter { it.admin && it.usuario == null }.minByOrNull { it.creada } ?: return null
+        val nueva = p.copy(usuario = u, hash = hash)
+        guardar(e.copy(personas = e.personas.map { if (it.id == p.id) nueva else it }))
+        return nueva
+    }
+
+    /**
+     * Contraseña nueva para una persona administradora sin pedir la actual: sólo con la clave de administración del QR
+     * (tener el celular de la Central en la mano), para cuando el último administrador la olvidó.
+     */
+    @Synchronized
+    fun restablecerAdministrador(usuario: String, contrasena: String): Result<Persona> = runCatching {
+        val e = leer()
+        val u = usuario.trim().lowercase()
+        val p = e.personas.firstOrNull { it.usuario == u && it.admin } ?: throw FalloGrupo(DESCONOCIDO, "no hay un administrador con ese usuario")
+        Contrasenas.problema(contrasena)?.let { throw FalloGrupo(CONTRASENA_DEBIL, it) }
+        val nueva = p.copy(hash = Contrasenas.hash(contrasena, iteraciones), fallos = 0, bloqueoHasta = 0, bloqueoMs = 0)
+        guardar(e.copy(personas = e.personas.map { if (it.id == p.id) nueva else it }))
+        novedades?.anotar("contrasena_cambiada", "Cambiaron tu contraseña", "Desde la Central, con su código de administración.", para = p.id)
+        nueva
+    }
+
     // ---------------------------------------------------------------- lo de cada persona
 
     /** Una persona que viene de una versión anterior crea su usuario y contraseña (una sola vez). */
@@ -610,6 +655,7 @@ class Grupo(
         const val YA_TIENE_USUARIO = "ya_tiene_usuario"
         const val DEMASIADAS_INVITACIONES = "demasiadas_invitaciones"
         const val DATOS_INVALIDOS = "datos_invalidos"
+        const val SOLO_ADMINISTRACION = "solo_administracion"
         const val DETALLE_ULTIMO_ADMIN = "la casa necesita al menos un administrador: nombrá a otro antes"
 
         private const val HORA = 3_600_000L

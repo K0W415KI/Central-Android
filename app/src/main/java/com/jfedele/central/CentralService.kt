@@ -124,7 +124,7 @@ class CentralService : Service() {
         }
         val s = Servidor(
             almacen.puerto,
-            { credencial -> porClaveODispositivo(credencial) ?: Rol.PANEL.takeIf { datos.cuenta.valida(credencial) } },
+            { credencial -> porClaveODispositivo(credencial) ?: Rol.PANEL.takeIf { sesionPanelValida(datos, credencial) } },
             api::atender, ::anotarAcceso,
             { p -> (if (p.metodo == "GET") archivoPanel(p.ruta) else null) ?: api.publico(p) },
         )
@@ -143,6 +143,16 @@ class CentralService : Service() {
             estado.value = EstadoCentral(activa = false, error = "No se pudo abrir el puerto ${almacen.puerto}: ${e.message}")
             stopSelf()
         }
+    }
+
+    /**
+     * Una sesión del panel vale si no venció y, si es de una persona, mientras siga en la casa y administrando: sacarla
+     * o quitarle el rol cierra el panel enseguida.
+     */
+    private fun sesionPanelValida(datos: Datos, token: String): Boolean {
+        if (!datos.cuenta.valida(token)) return false
+        val persona = datos.cuenta.personaDe(token) ?: return true
+        return datos.grupo.persona(persona)?.admin == true
     }
 
     private fun anotarAcceso(p: Peticion) {

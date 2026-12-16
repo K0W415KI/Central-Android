@@ -42,9 +42,13 @@ async function pedir(metodo, ruta, cuerpo, conCredencial) {
     opciones.body = JSON.stringify(cuerpo);
   }
   const r = await fetch(ruta, opciones);
-  if (r.status === 429) throw new ErrorApi(429, { detalle: "Demasiados intentos fallidos. Esperá un minuto." });
   const tipo = r.headers.get("Content-Type") || "";
   const datos = tipo.includes("json") ? await r.json() : await r.blob();
+  if (r.status === 429) {
+    // Bloqueo del usuario (dice hasta cuándo) o de la dirección (un minuto).
+    const hasta = datos?.hasta ? new Date(datos.hasta).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" }) : null;
+    throw new ErrorApi(429, { detalle: hasta ? `Demasiados intentos con este usuario: probá después de las ${hasta}.` : "Demasiados intentos fallidos. Esperá un minuto." });
+  }
   if (!r.ok) throw new ErrorApi(r.status, datos);
   return datos;
 }
@@ -424,8 +428,12 @@ let usuarioActual = null;
 function pintarCuenta(c) {
   usuarioActual = c.usuario;
   const como = c.rol === "ADMIN" ? "con el código de la Central" : token() && localStorage.getItem(TOKEN) ? "recordada en este equipo" : "en esta pestaña";
-  $("cuenta-texto").textContent = c.usuario ? `Usuario: ${c.usuario} · sesión ${como}.` : "Todavía no hay usuario creado.";
-  $("cambiar-contrasena").hidden = !c.usuario;
+  const quien = c.nombre ? `${c.nombre} (${c.usuario})` : c.usuario;
+  $("cuenta-texto").textContent = c.usuario
+    ? `${quien} · sesión ${como}.${c.personas ? " Es el mismo usuario y contraseña que usás en Umbral." : ""}`
+    : "Todavía no hay usuario creado.";
+  // Con el código de la Central y personas con usuario no hay sesión propia: la contraseña se cambia desde Umbral.
+  $("cambiar-contrasena").hidden = !c.usuario || (c.rol === "ADMIN" && c.personas);
 }
 
 async function cambiarContrasena(ev) {
@@ -467,7 +475,9 @@ async function entrarConContrasena(ev) {
     err.hidden = true;
     entrar();
   } catch (e) {
-    err.textContent = e.estado === 401 ? "Usuario o contraseña incorrectos." : e.message;
+    err.textContent = e.estado === 401 ? "Usuario o contraseña incorrectos."
+      : e.estado === 403 && e.datos?.error === "solo_administracion" ? "El panel es sólo para quienes administran la casa."
+      : e.message;
     err.hidden = false;
   }
 }

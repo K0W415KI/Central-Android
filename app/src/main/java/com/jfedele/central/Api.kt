@@ -227,7 +227,7 @@ class Api(
                 if (p.metodo != "PUT") return Respuesta.error(405, "metodo")
                 val o = p.json() ?: return invalido("el cuerpo no es JSON")
                 g.cambiarContrasena(yo.id, o.optString("actual"), o.optString("nueva"))
-                    .fold({ Respuesta(200, JSONObject().put("cambiada", true)) }, ::fallo)
+                    .fold({ datos.cuenta.cerrarDe(yo.id); Respuesta(200, JSONObject().put("cambiada", true)) }, ::fallo)
             }
             seg == listOf("dispositivos") -> soloGet(p) {
                 val actual = p.acceso?.dispositivo?.id
@@ -347,7 +347,7 @@ class Api(
             Grupo.CREDENCIALES, Grupo.CODIGO_INVALIDO -> 401
             Grupo.CODIGO_USADO, Grupo.CODIGO_VENCIDO -> 410
             Grupo.BLOQUEADO -> 429
-            Grupo.CONTRASENA_ACTUAL, Grupo.NECESITA_INVITACION -> 403
+            Grupo.CONTRASENA_ACTUAL, Grupo.NECESITA_INVITACION, Grupo.SOLO_ADMINISTRACION -> 403
             Grupo.SIN_USUARIO -> 409
             else -> 400
         }
@@ -395,7 +395,12 @@ class Api(
             if (p.metodo != "POST") Respuesta.error(405, "metodo")
             else Respuesta(200, JSONObject().put("enlace", datos.cambiarClaveCelulares()))
         seg == listOf("usuario") -> when (p.metodo) {
-            "GET" -> Respuesta(200, JSONObject().put("usuario", datos.cuenta.usuario ?: JSONObject.NULL).put("rol", p.rol.name))
+            "GET" -> {
+                val persona = (if (p.rol == Rol.PANEL) p.credencial?.let { datos.cuenta.personaDe(it) } else null)?.let { datos.grupo.persona(it) }
+                Respuesta(200, JSONObject().put("usuario", persona?.usuario ?: datos.cuenta.usuario ?: JSONObject.NULL)
+                    .put("nombre", persona?.nombre ?: JSONObject.NULL).put("rol", p.rol.name)
+                    .put("personas", datos.grupo.hayAdministradorConUsuario()))
+            }
             "POST" -> cambiarUsuario(p)
             else -> Respuesta.error(405, "metodo")
         }
@@ -434,23 +439,44 @@ class Api(
             }
             "/api/v1/recuperar" -> return deApp(p) { o, _ ->
                 datos.grupo.recuperar(o.optString("codigo"), o.optString("contrasena"))
-                    .fold({ Respuesta(200, JSONObject().put("usuario", it.usuario)) }, ::fallo)
+                    .fold({ datos.cuenta.cerrarDe(it.id); Respuesta(200, JSONObject().put("usuario", it.usuario)) }, ::fallo)
             }
         }
         if (p.ruta.trimEnd('/') != "/api/v1/sesion") return null
         val c = datos.cuenta
+        val g = datos.grupo
         return when (p.metodo) {
-            "GET" -> Respuesta(200, JSONObject().put("hayUsuario", c.hayUsuario))
+            "GET" -> Respuesta(200, JSONObject().put("hayUsuario", c.hayUsuario || g.hayAdministradorConUsuario()))
             "POST" -> {
-                if (!c.hayUsuario) return Respuesta.error(409, "sin_usuario")
                 val o = p.json() ?: return invalido("el cuerpo no es JSON")
-                val s = c.entrar(o.optString("usuario"), o.optString("contrasena"), o.optBoolean("recordar"))
+                val usuario = o.optString("usuario")
+                val contrasena = o.optString("contrasena")
+                val recordar = o.optBoolean("recordar")
+                // Desde que alguna persona administradora tiene usuario, se entra con esos usuarios (los de Umbral).
+                if (g.hayAdministradorConUsuario()) {
+                    return g.verificarAdministrador(usuario, contrasena).fold({ persona ->
+                        sesionPanel(c.entrarComo(persona.id, recordar), persona.usuario)
+                    }, ::fallo)
+                }
+                if (!c.hayUsuario) return Respuesta.error(409, "sin_usuario")
+                val s = c.entrar(usuario, contrasena, recordar)
                     ?: return Respuesta(401, JSONObject().put("error", "credenciales").put("detalle", "usuario o contraseña incorrectos"))
-                Respuesta(200, JSONObject().put("token", s.token).put("vence", s.vence).put("usuario", c.usuario))
+                // La cuenta única de antes de la 1.7 pasa a la persona administradora más antigua, con el mismo usuario y
+                // contraseña; desde ahí cada administrador entra con el suyo.
+                val hash = c.hashGuardado()
+                val heredera = hash?.let { g.adoptarCuentaPanel(usuario, it) }
+                if (heredera != null) {
+                    c.olvidar()
+                    return sesionPanel(c.entrarComo(heredera.id, recordar), heredera.usuario)
+                }
+                sesionPanel(s, c.usuario)
             }
             else -> Respuesta.error(405, "metodo")
         }
     }
+
+    private fun sesionPanel(s: Sesion, usuario: String?) =
+        Respuesta(200, JSONObject().put("token", s.token).put("vence", s.vence).put("usuario", usuario ?: JSONObject.NULL))
 
     /**
      * Lo que piden las apps sin clave (vincular, unirse, entrar, recuperar) sólo se atiende si:
@@ -497,9 +523,29 @@ class Api(
     private fun Peticion.copiaSinCuerpoVacio(): Peticion =
         if (cuerpo.isBlank()) Peticion(metodo, ruta, ip, rol, "{}", credencial, cabeceras, acceso) else this
 
+    /**
+     * Usuario del panel. Con la sesión de una persona administradora, cambia su contraseña (la de Umbral; pide la actual
+     * y cierra sus sesiones del panel). Con el QR de la Central, si ya hay administradores con usuario, restablece la
+     * contraseña de uno de ellos sin pedir la actual (recuperación). Si no, la cuenta única de antes.
+     */
     private fun cambiarUsuario(p: Peticion): Respuesta {
         val o = p.json() ?: return invalido("el cuerpo no es JSON")
         val c = datos.cuenta
+        val g = datos.grupo
+        val persona = if (p.rol == Rol.PANEL) p.credencial?.let { c.personaDe(it) } else null
+        if (persona != null) {
+            return g.cambiarContrasena(persona, o.optString("actual"), o.optString("contrasena")).fold({
+                c.cerrarDe(persona)
+                Respuesta(200, JSONObject().put("usuario", it.usuario))
+            }, ::fallo)
+        }
+        if (g.hayAdministradorConUsuario()) {
+            if (p.rol != Rol.ADMIN) return Respuesta.error(403, "solo_con_la_central")
+            return g.restablecerAdministrador(o.optString("usuario"), o.optString("contrasena")).fold({
+                c.cerrarDe(it.id)
+                Respuesta(200, JSONObject().put("usuario", it.usuario))
+            }, ::fallo)
+        }
         // Desde una sesión del panel hace falta la contraseña actual; con el QR de la Central (celular en la mano), no.
         if (p.rol == Rol.PANEL && c.hayUsuario && !c.contrasenaCorrecta(o.optString("actual"))) {
             return Respuesta(403, JSONObject().put("error", "contrasena_actual").put("detalle", "la contraseña actual no es correcta"))

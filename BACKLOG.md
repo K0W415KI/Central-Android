@@ -8,7 +8,7 @@ Regla de diseño: la Central sólo centraliza y reenvía; cada tarea queda en su
 - ✅ 1.5: novedades para los avisos (vigilancia cada minuto) y búsqueda de cámaras en la red.
 - ✅ 1.6: cámaras Dahua/Imou y router Sagemcom en sólo lectura (XMO `logIn`/`getValue`/`logOut`, aviso de equipo nuevo).
 - ✅ 1.6.2: las actualizaciones siguen andando aunque se agote el límite de la API de GitHub (página web del release como alternativa).
-- ✅ 1.7.0: personas con usuario y contraseña y varios dispositivos; invitaciones de un solo uso con rol y permisos; permisos por persona (equipos, Monitor, cámaras, presencia) en la API, la pasarela y las novedades; clave de avisos; recuperación de contraseña; sin invitación sólo entra el primero.
+- ✅ 1.7.0: personas con usuario y contraseña y varios dispositivos; invitaciones de un solo uso con rol y permisos; permisos por persona (equipos, Monitor, cámaras, presencia) en la API, la pasarela y las novedades; clave de avisos; recuperación de contraseña; sin invitación sólo entra el primero. Panel web con el usuario de cada administrador (la cuenta única pasa al administrador más antiguo).
 
 ## Para probar
 - ⬜ **Actualización diaria sola:** que el trabajo diario (celular quieto, pantalla apagada) la encuentre e instale sin pedirla desde el panel, y que el panel muestre «Actualizada sola».
@@ -21,7 +21,6 @@ Regla de diseño: la Central sólo centraliza y reenvía; cada tarea queda en su
 - Si la placa de la PC se cuelga al encender por Wake on LAN, un enchufe inteligente con «AC BACK: Always On» en el BIOS sirve de plan B.
 
 ## Seguridad
-- ⬜ **Panel web con el usuario de cada administrador** (en lugar de la cuenta única), como dice `docs/autenticacion.md` en el repo de Umbral.
 - ⬜ **Clave del QR de los celulares:** entra sin persona y ve todo, sin permisos. Desactivarla cuando todos usen Umbral 2.3.
 - ⬜ **Clave de administración del QR:** con usuario y contraseña creados sólo sirve para crearlos o recuperarlos. Permitir desactivarla mientras haya usuario.
 - ⬜ **Clave de celulares del QR:** cuando todos los celulares usen clave propia, ofrecer desactivarla desde la administración.

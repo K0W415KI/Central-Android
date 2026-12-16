@@ -212,6 +212,53 @@ class ApiTest {
         assertEquals(403, pedir(a, "/api/v1/admin/usuario", "POST", Rol.CELULAR, """{"usuario":"x","contrasena":"una-clave-larga"}""").codigo)
     }
 
+    @Test fun laCuentaUnicaPasaAlAdministradorMasAntiguo() {
+        val a = api()
+        datos.cuenta.crear("ana", "una-clave-larga")
+        val primera = datos.grupo.vincular("moto edge", "wol").getOrThrow().persona        // de antes: sin usuario
+        val r = publico(a, "POST", """{"usuario":"ana","contrasena":"una-clave-larga"}""")
+        assertEquals(200, r.codigo)
+        assertEquals(primera.id, datos.cuenta.personaDe(r.cuerpo.getString("token")))
+        assertEquals("ana", datos.grupo.persona(primera.id)!!.usuario)                     // mismo usuario y contraseña
+        assertFalse(datos.cuenta.hayUsuario)                                                // la cuenta única ya no existe
+        assertTrue(publico(a, "GET").cuerpo.getBoolean("hayUsuario"))
+        // Desde ahora entra con su persona, y con la misma contraseña también desde Umbral.
+        assertEquals(200, publico(a, "POST", """{"usuario":"ana","contrasena":"una-clave-larga"}""").codigo)
+        assertTrue(datos.grupo.entrar("ana", "una-clave-larga", "Tablet", "wol").isSuccess)
+    }
+
+    @Test fun alPanelEntranLosAdministradoresConSuUsuario() {
+        val a = api()
+        val admin = primera(a)
+        val idAdmin = datos.grupo.validar(admin)!!.persona.id
+        datos.grupo.crearUsuario(idAdmin, "juan", "una-clave-larga").getOrThrow()
+        invitada(a, admin)                                                                   // mama, no administra
+        assertEquals(401, publico(a, "POST", """{"usuario":"juan","contrasena":"equivocada!!"}""").codigo)
+        val no = publico(a, "POST", """{"usuario":"mama","contrasena":"otra-clave-larga"}""")
+        assertEquals(403, no.codigo)
+        assertEquals("solo_administracion", no.cuerpo.getString("error"))
+        val token = publico(a, "POST", """{"usuario":"juan","contrasena":"una-clave-larga"}""").cuerpo.getString("token")
+        assertEquals(idAdmin, datos.cuenta.personaDe(token))
+        val yo = runBlocking { a.atender(Peticion("GET", "/api/v1/admin/usuario", InetAddress.getLoopbackAddress(), Rol.PANEL, "", token)) }.cuerpo
+        assertEquals("juan", yo.getString("usuario"))
+        assertTrue(yo.getBoolean("personas"))
+
+        // Cambiar la contraseña desde el panel es cambiar la de Umbral, y cierra sus sesiones del panel.
+        fun cambiar(cuerpo: String) = runBlocking {
+            a.atender(Peticion("POST", "/api/v1/admin/usuario", InetAddress.getLoopbackAddress(), Rol.PANEL, cuerpo, token))
+        }
+        assertEquals(403, cambiar("""{"usuario":"juan","contrasena":"nueva-clave-larga","actual":"mal"}""").codigo)
+        assertEquals(200, cambiar("""{"usuario":"juan","contrasena":"nueva-clave-larga","actual":"una-clave-larga"}""").codigo)
+        assertFalse(datos.cuenta.valida(token))
+        assertTrue(datos.grupo.entrar("juan", "nueva-clave-larga", "Tablet", "wol").isSuccess)
+
+        // Si la olvida, con el QR de la Central (rol ADMIN) se restablece sin la actual; una sesión común no puede.
+        assertEquals(403, pedir(a, "/api/v1/admin/usuario", "POST", Rol.PANEL, """{"usuario":"juan","contrasena":"recuperada-123"}""").codigo)
+        assertEquals(200, pedir(a, "/api/v1/admin/usuario", "POST", Rol.ADMIN, """{"usuario":"juan","contrasena":"recuperada-123"}""").codigo)
+        assertEquals(404, pedir(a, "/api/v1/admin/usuario", "POST", Rol.ADMIN, """{"usuario":"mama","contrasena":"recuperada-123"}""").codigo)
+        assertEquals(200, publico(a, "POST", """{"usuario":"juan","contrasena":"recuperada-123"}""").codigo)
+    }
+
     // ---- Actualizaciones ----
 
     @Test fun actualizacionesSoloDesdeLaAdministracion() {
