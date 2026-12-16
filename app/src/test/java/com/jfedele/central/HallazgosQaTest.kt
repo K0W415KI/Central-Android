@@ -106,4 +106,54 @@ class HallazgosQaTest {
         val inexistente = (1..5).map { entrar("pedro") }.sorted()[2]
         assertTrue("bloqueado=${bloqueado}ms inexistente=${inexistente}ms", bloqueado * 3 > inexistente)
     }
+
+    // ---------------------------------------------------------------- M2: recuperar al último administrador
+
+    /** Los archivos del panel (los tests corren desde el módulo `app`; desde la raíz, por las dudas). */
+    private fun panel(nombre: String): String =
+        (listOf("src/main/assets/panel", "app/src/main/assets/panel").map { java.io.File(it, nombre) }.firstOrNull { it.exists() }
+            ?: error("no encuentro $nombre del panel")).readText()
+
+    /**
+     * Con la clave de administración del QR (`#clave=…`) el panel restablece la contraseña de un administrador: elige
+     * de la lista del grupo y manda `POST /api/v1/admin/usuario` sin la actual.
+     */
+    @Test fun conElCodigoDeLaCentralSeRestableceLaContrasenaDelUltimoAdministrador() {
+        val c = nueva(CasaDePrueba())
+        c.primerAdmin("juan", "una-clave-larga-1")
+        // Lo que pinta el panel: rol ADMIN con personas → muestra «Restablecer…» en lugar de «Cambiar contraseña».
+        val cuenta = c.pedir("GET", "/api/v1/admin/usuario", c.claveAdmin).json
+        assertEquals("ADMIN", cuenta.getString("rol"))
+        assertTrue(cuenta.getBoolean("personas"))
+        // La lista para elegir: los administradores con su usuario.
+        val miembros = c.pedir("GET", "/api/v1/grupo", c.claveAdmin).json.getJSONArray("miembros")
+        val admins = (0 until miembros.length()).map { miembros.getJSONObject(it) }.filter { it.getBoolean("admin") }
+        assertEquals(listOf("juan"), admins.map { it.getString("usuario") })
+        // Restablecer sin la actual.
+        val r = c.pedir("POST", "/api/v1/admin/usuario", c.claveAdmin, JSONObject().put("usuario", "juan").put("contrasena", "olvidada-y-nueva-1").toString())
+        assertEquals(200, r.codigo)
+        val sesion = c.pedir("POST", "/api/v1/sesion", cuerpo = JSONObject().put("usuario", "juan").put("contrasena", "olvidada-y-nueva-1").toString())
+        assertEquals(200, sesion.codigo)
+        assertTrue(c.datos.novedades.lista().any { it.tipo == "contrasena_cambiada" })
+
+        // Y el panel tiene el camino: el botón, el diálogo y el pedido.
+        val js = panel("panel.js")
+        val html = panel("index.html")
+        assertTrue(js.contains("""$("restablecer-admin").hidden = !conCodigo"""))
+        assertTrue(js.contains("""const conCodigo = c.rol === "ADMIN" && c.personas"""))
+        assertTrue(js.contains("""api("GET", "/api/v1/grupo")"""))
+        assertTrue(js.contains("""api("POST", "/api/v1/admin/usuario", { usuario, contrasena: nueva })"""))
+        for (id in listOf("restablecer-admin", "dialogo-restablecer", "form-restablecer", "r-usuario", "r-nueva", "r-repetir")) {
+            assertTrue(id, html.contains("id=\"$id\""))
+        }
+    }
+
+    /** Cada elemento que usa panel.js existe en index.html (si no, el panel se rompe al arrancar). */
+    @Test fun todoLoQueUsaElPanelExiste() {
+        val html = panel("index.html")
+        val ids = Regex("""\$\("([a-z0-9-]+)"\)""").findAll(panel("panel.js")).map { it.groupValues[1] }.toSet()
+        assertTrue(ids.size > 30)
+        val faltan = ids.filterNot { html.contains("id=\"$it\"") }
+        assertTrue("faltan en index.html: $faltan", faltan.isEmpty())
+    }
 }

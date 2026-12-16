@@ -405,8 +405,46 @@ function pintarCuenta(c) {
   $("cuenta-texto").textContent = c.usuario
     ? `${quien} · sesión ${como}.${c.personas ? " Es el mismo usuario y contraseña que usás en Umbral." : ""}`
     : "Todavía no hay usuario creado.";
-  // Con el código de la Central y personas con usuario no hay sesión propia: la contraseña se cambia desde Umbral.
-  $("cambiar-contrasena").hidden = !c.usuario || (c.rol === "ADMIN" && c.personas);
+  // Con el código de la Central y personas con usuario no hay sesión propia: no se «cambia» una contraseña, se
+  // restablece la de un administrador (el que la olvidó; puede ser el último).
+  const conCodigo = c.rol === "ADMIN" && c.personas;
+  $("cambiar-contrasena").hidden = !c.usuario || conCodigo;
+  $("restablecer-admin").hidden = !conCodigo;
+}
+
+/** Los administradores con usuario, para elegir a quién restablecerle la contraseña. */
+async function abrirRestablecer() {
+  const err = $("error-restablecer");
+  $("form-restablecer").reset();
+  err.hidden = true;
+  const sel = $("r-usuario");
+  sel.replaceChildren();
+  try {
+    const g = await api("GET", "/api/v1/grupo");
+    const admins = g.miembros.filter((m) => m.admin && m.usuario);
+    for (const m of admins) {
+      const o = el("option", null, `${m.nombre} (${m.usuario})`);
+      o.value = m.usuario;
+      sel.append(o);
+    }
+    if (!admins.length) { err.textContent = "No hay administradores con usuario."; err.hidden = false; }
+  } catch (e) { err.textContent = `No se pudo leer la lista: ${e.message}`; err.hidden = false; }
+  $("dialogo-restablecer").showModal();
+}
+
+async function restablecerAdmin(ev) {
+  ev.preventDefault();
+  const err = $("error-restablecer");
+  const usuario = $("r-usuario").value;
+  const nueva = $("r-nueva").value;
+  if (!usuario) { err.textContent = "Elegí un administrador."; err.hidden = false; return; }
+  if (nueva !== $("r-repetir").value) { err.textContent = "Las dos contraseñas nuevas no coinciden."; err.hidden = false; return; }
+  try {
+    // Con el código de la Central no se pide la actual (Api.cambiarUsuario → Grupo.restablecerAdministrador).
+    await api("POST", "/api/v1/admin/usuario", { usuario, contrasena: nueva });
+    $("dialogo-restablecer").close();
+    avisar(`Listo: ${usuario} ya puede entrar con la contraseña nueva.`, true);
+  } catch (e) { err.textContent = e.message; err.hidden = false; }
 }
 
 async function cambiarContrasena(ev) {
@@ -486,6 +524,9 @@ document.addEventListener("DOMContentLoaded", () => {
     $("dialogo-contrasena").showModal();
   });
   $("cancelar-contrasena").addEventListener("click", () => $("dialogo-contrasena").close());
+  $("restablecer-admin").addEventListener("click", abrirRestablecer);
+  $("form-restablecer").addEventListener("submit", restablecerAdmin);
+  $("cancelar-restablecer").addEventListener("click", () => $("dialogo-restablecer").close());
   $("cerrar-sesion").addEventListener("click", () => salir());
   $("nueva-camara").addEventListener("click", () => abrirCamara(null));
   $("form-camara").addEventListener("submit", guardarCamara);

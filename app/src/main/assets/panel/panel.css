@@ -26,7 +26,7 @@ button {
   font: inherit; font-weight: 600; border-radius: 999px; border: 1px solid transparent;
   min-height: 44px; padding: 0 1.1rem; cursor: pointer; color: inherit; background: none;
 }
-button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--primario); outline-offset: 2px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--primario); outline-offset: 2px; }
 button:disabled { opacity: .5; cursor: default; }
 .primario { background: var(--primario); color: var(--sobre-primario); }
 .secundario { border-color: var(--borde); color: var(--primario); }
@@ -38,7 +38,7 @@ button:disabled { opacity: .5; cursor: default; }
 .botones.arriba { margin-top: .75rem; }
 
 label { display: block; font-weight: 600; margin: .75rem 0 .3rem; }
-input, textarea {
+input, select, textarea {
   width: 100%; font: inherit; color: var(--texto); background: var(--superficie-alta);
   border: 1px solid var(--borde); border-radius: 12px; padding: .7rem .8rem;
 }

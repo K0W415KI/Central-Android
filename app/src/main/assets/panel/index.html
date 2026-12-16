@@ -119,6 +119,7 @@
         <p id="cuenta-texto" class="suave"></p>
         <div class="botones">
           <button id="cambiar-contrasena" class="secundario">Cambiar contraseña</button>
+          <button id="restablecer-admin" class="secundario" hidden>Restablecer la contraseña de un administrador</button>
           <button id="cerrar-sesion" class="secundario">Cerrar sesión</button>
         </div>
       </section>
@@ -190,6 +191,26 @@
       <div class="botones fin">
         <button type="button" id="cancelar-contrasena" class="texto">Cancelar</button>
         <button type="submit" class="primario">Cambiar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Con el código de la Central (prueba de que se tiene el celular en la mano): para el administrador que olvidó la suya -->
+  <dialog id="dialogo-restablecer">
+    <form id="form-restablecer" method="dialog">
+      <h2>Restablecer la contraseña de un administrador</h2>
+      <p class="suave">Para cuando un administrador olvidó la suya. No hace falta la actual: entraste con el código de la Central.</p>
+      <label for="r-usuario">Administrador</label>
+      <select id="r-usuario" required></select>
+      <label for="r-nueva">Contraseña nueva</label>
+      <input id="r-nueva" type="password" autocomplete="new-password" required minlength="10">
+      <label for="r-repetir">Repetila</label>
+      <input id="r-repetir" type="password" autocomplete="new-password" required minlength="10">
+      <small class="suave">Es la misma contraseña que usa en Umbral. Se cierran sus sesiones del panel y le llega un aviso.</small>
+      <p id="error-restablecer" class="error" role="alert" hidden></p>
+      <div class="botones fin">
+        <button type="button" id="cancelar-restablecer" class="texto">Cancelar</button>
+        <button type="submit" class="primario">Restablecer</button>
       </div>
     </form>
   </dialog>
