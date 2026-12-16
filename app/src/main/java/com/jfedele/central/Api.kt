@@ -32,8 +32,8 @@ interface Datos {
     /** Arranca la descarga e instalación en segundo plano (la Central se reinicia sola al terminar). */
     fun instalarActualizacion()
     fun actualizarSola(si: Boolean)
-    /** Celulares y apps vinculados solos por Tailscale. */
-    val dispositivos: Dispositivos
+    /** El grupo de la casa: personas, sus dispositivos, invitaciones y códigos de recuperación. */
+    val grupo: Grupo
     /** Cómo llegar a la Central: `{nombre, hosts, puerto, pasarela}` (para el vínculo automático). */
     fun datosCentral(): JSONObject
     /** Lo que pasó en la casa, para los avisos de los celulares. */
@@ -41,19 +41,22 @@ interface Datos {
 }
 
 /**
- * API v1 de la Central. Con cualquiera de las dos claves (celular o administración):
+ * API v1 de la Central. Con la clave de un dispositivo de la casa, según los permisos de su persona (o con una sesión
+ * del panel; la clave de administración del QR no tiene permisos de persona y la de celulares del QR ya no vale, ver
+ * [Credenciales]):
  *  - `GET  /api/v1/central`                  nombre, versión y cantidad de equipos.
  *  - `GET  /api/v1/equipos`                  lista con `encendida` (true/false, o null si no hay cómo saberlo).
  *  - `GET  /api/v1/equipos/{id}`             lo mismo para uno, más `estado` del Monitor (o `problema`).
  *  - `POST /api/v1/equipos/{id}/encender`    manda el magic packet por el Wi-Fi de casa.
- * Sólo con la clave de administración (panel web):
+ * Sólo para administrar (clave de administración del QR, sesión del panel o persona administradora):
  *  - `GET    /api/v1/admin/central`          estado del celular: direcciones, batería, accesos.
  *  - `GET    /api/v1/admin/equipos`          equipos con su configuración (sin la clave del Monitor).
  *  - `POST   /api/v1/admin/equipos`          alta: `{nombre, mac, ip?, puerto?}` o `{enlace: "wolmon://…"}`.
  *  - `PUT    /api/v1/admin/equipos/{id}`     cambios: `{nombre, mac, ip?, puerto?}`.
  *  - `DELETE /api/v1/admin/equipos/{id}`     baja.
- *  - `GET    /api/v1/admin/vinculo`          enlace para vincular celulares (`/api/v1/admin/vinculo.png`: su QR).
- *  - `POST   /api/v1/admin/vinculo/clave`    clave nueva para los celulares (los vinculados dejan de entrar).
+ *  - `GET    /api/v1/admin/vinculo`          enlace `wolcentral://` de antes (`/api/v1/admin/vinculo.png`: su QR). Desde la
+ *                                            1.7 su clave no se acepta: queda por compatibilidad, sin uso en el panel.
+ *  - `POST   /api/v1/admin/vinculo/clave`    clave nueva para ese enlace.
  *  - `GET    /api/v1/admin/usuario`          usuario del panel.
  *  - `POST   /api/v1/admin/usuario`          crea o cambia usuario y contraseña (desde una sesión pide `actual`).
  *  - `DELETE /api/v1/admin/sesion`           cierra la sesión del panel con la que se hizo el pedido.
@@ -61,19 +64,33 @@ interface Datos {
  *  - `PUT    /api/v1/admin/actualizacion`    `{automatica: true|false}`.
  *  - `POST   /api/v1/admin/actualizacion/buscar`    consulta GitHub ahora.
  *  - `POST   /api/v1/admin/actualizacion/instalar`  baja, verifica la firma e instala (202; se reinicia sola).
- *  - `GET    /api/v1/admin/dispositivos`     celulares y apps vinculados solos (sin sus claves).
- *  - `DELETE /api/v1/admin/dispositivos/{id}` revoca uno: su clave deja de valer.
- * Grupo de la casa (miembros = dispositivos vinculados; también la administración):
- *  - `GET    /api/v1/grupo`                  `{yo, administro, miembros: [{id, nombre, modelo, admin, lugar, ultimo}]}`.
- *  - `PUT    /api/v1/grupo/yo`               `{nombre}`: el miembro cambia su propio nombre.
- *  - `PUT    /api/v1/grupo/{id}`             `{nombre?, admin?}` (sólo administradores).
- *  - `DELETE /api/v1/grupo/{id}`             lo saca de la casa (sólo administradores).
- * Los miembros administradores pueden todo lo de `/api/v1/admin`. La app informa dónde está con `X-Central-Lugar`.
+ *  - `GET    /api/v1/admin/dispositivos`     dispositivos de todas las personas (sin sus claves).
+ *  - `DELETE /api/v1/admin/dispositivos/{id}` saca uno: sus claves dejan de valer.
+ * Grupo de la casa (personas con sus dispositivos; también la administración). Ver [grupo]:
+ *  - `GET    /api/v1/grupo`                  `{yo, administro, permisos, tieneUsuario, miembros: [...]}`.
+ *  - `PUT    /api/v1/grupo/yo`               `{nombre}`: cada persona cambia su propio nombre.
+ *  - `DELETE /api/v1/grupo/yo`               se va de la casa.
+ *  - `POST   /api/v1/grupo/yo/usuario`       `{usuario, contrasena}`: crea su usuario (personas de versiones anteriores).
+ *  - `PUT    /api/v1/grupo/yo/contrasena`    `{actual, nueva}`.
+ *  - `GET    /api/v1/grupo/yo/dispositivos`  sus dispositivos; `DELETE …/{id}` saca uno.
+ *  - `POST   /api/v1/grupo/yo/avisos`        clave de avisos para este dispositivo (los de versiones anteriores).
+ *  - `GET|POST /api/v1/grupo/invitaciones`   invitaciones pendientes / nueva `{nombre, admin, permisos, venceHoras?}`.
+ *  - `DELETE /api/v1/grupo/invitaciones/{id}` la revoca.
+ *  - `PUT    /api/v1/grupo/{id}`             `{nombre?, admin?, permisos?}` (sólo administradores).
+ *  - `DELETE /api/v1/grupo/{id}`             la saca de la casa (sólo administradores).
+ *  - `POST   /api/v1/grupo/{id}/recuperacion` código de recuperación de contraseña (sólo administradores).
+ *  - `DELETE /api/v1/grupo/{id}/dispositivos/{id}` saca un dispositivo de esa persona (sólo administradores).
+ * Las personas administradoras pueden todo lo de `/api/v1/admin`. La app informa dónde está con `X-Central-Lugar`.
  *  - `GET    /api/v1/novedades[/{id}]`       avisos (PC encendida, incidente crítico, Central desenchufada, llegadas…).
+ * Cada persona ve y usa sólo lo que le permiten sus [Permisos]: equipos, Monitor, cámaras y presencia de los demás.
+ * Con la clave de avisos de un dispositivo sólo se puede pedir `GET /api/v1/novedades`.
  * Sin credencial (ver [publico]):
  *  - `GET    /api/v1/sesion`                 si ya hay usuario creado.
  *  - `POST   /api/v1/sesion`                 `{usuario, contrasena, recordar}` → `{token, vence}`.
- *  - `POST   /api/v1/vincular`               vínculo automático sin QR (ver [vincular]).
+ *  - `POST   /api/v1/vincular`               vínculo automático, sólo con la casa vacía (ver [vincular]).
+ *  - `POST   /api/v1/unirse`                 `{codigo, usuario, contrasena, dispositivo}`: entra con una invitación.
+ *  - `POST   /api/v1/entrar`                 `{usuario, contrasena, dispositivo}`: suma un dispositivo.
+ *  - `POST   /api/v1/recuperar`              `{codigo, contrasena}`: contraseña nueva con un código de recuperación.
  */
 class Api(
     private val datos: Datos,
@@ -85,9 +102,14 @@ class Api(
     private val router: ApiRouter? = null,
 ) {
     suspend fun atender(pedido: Peticion): Respuesta {
-        val p = if (pedido.rol == Rol.DISPOSITIVO) pedido.conMiembro(presencia(pedido)) else pedido
+        val p = if (pedido.rol == Rol.DISPOSITIVO) pedido.conAcceso(presencia(pedido)) else pedido
+        if (p.rol == Rol.DISPOSITIVO && p.acceso == null) return Respuesta.error(401, "clave")
         val seg = p.ruta.trim('/').split('/')
         if (seg.size < 3 || seg[0] != "api" || seg[1] != "v1") return Respuesta.error(404, "no_existe")
+        // La clave de avisos (la que usa el celular en segundo plano) sólo lee novedades.
+        if (p.acceso?.completa == false && seg[2] != "novedades") {
+            return Respuesta(403, JSONObject().put("error", "clave_de_avisos").put("detalle", "esta clave sólo sirve para los avisos"))
+        }
         camaras?.atender(p, seg)?.let { return it }
         if (seg[2] == "admin") {
             if (!p.administra) return Respuesta.error(403, "solo_administracion")
@@ -98,19 +120,21 @@ class Api(
         if (seg[2] == "novedades") return novedades(p, seg.drop(3))
         return when {
             seg.size == 3 && seg[2] == "central" -> soloGet(p) {
-                Respuesta(200, JSONObject().put("nombre", "Central").put("version", version).put("equipos", datos.equipos.size))
+                Respuesta(200, JSONObject().put("nombre", "Central").put("version", version).put("equipos", visibles(p).size))
             }
             seg.size == 3 && seg[2] == "equipos" -> soloGet(p) {
-                val lista = coroutineScope { datos.equipos.map { async { detalle(it, conEstado = false) } }.awaitAll() }
+                val lista = coroutineScope { visibles(p).map { async { detalle(it, conEstado = false) } }.awaitAll() }
                 Respuesta(200, JSONObject().put("equipos", JSONArray(lista)))
             }
             seg.size == 4 && seg[2] == "equipos" -> soloGet(p) {
                 val e = buscar(seg[3]) ?: return@soloGet Respuesta.error(404, "equipo_desconocido")
-                Respuesta(200, detalle(e, conEstado = true))
+                if (!p.permisos.equipo(e.id)) return@soloGet sinPermiso()
+                Respuesta(200, detalle(e, conEstado = p.permisos.monitor))
             }
             seg.size == 5 && seg[2] == "equipos" && seg[4] == "encender" -> {
                 if (p.metodo != "POST") return Respuesta.error(405, "metodo")
                 val e = buscar(seg[3]) ?: return Respuesta.error(404, "equipo_desconocido")
+                if (!p.permisos.equipo(e.id)) return sinPermiso()
                 runCatching { acciones.encender(e) }.fold(
                     { Respuesta(202, JSONObject().put("enviado", true)) },
                     { Respuesta(500, JSONObject().put("error", "no_se_pudo_enviar").put("detalle", it.message ?: "")) },
@@ -125,90 +149,216 @@ class Api(
      * (ella sabe si está en el Wi-Fi de casa). Sin la cabecera, un pedido por la red local cuenta como «en casa»; uno
      * por Tailscale no dice nada, porque un celular con Tailscale prendido también lo usa estando en casa.
      */
-    private fun presencia(p: Peticion): Dispositivo? {
-        val d = p.credencial?.let { datos.dispositivos.validar(it) } ?: return null
+    private fun presencia(p: Peticion): Acceso? {
+        val a = p.credencial?.let { datos.grupo.validar(it) } ?: return null
         val dicho = p.cabeceras["x-central-lugar"]?.trim()?.lowercase()
         val lugar = when {
             dicho == Dispositivo.CASA || dicho == Dispositivo.AFUERA -> dicho
             !Red.esTailscale(p.ip.hostAddress ?: "") -> Dispositivo.CASA
             else -> null
         }
-        return datos.dispositivos.presente(d.id, lugar) ?: d
+        return datos.grupo.presente(a.dispositivo.id, lugar)?.let { a.copy(dispositivo = it) } ?: a
     }
 
+    /** Los equipos que puede ver quien pregunta. */
+    private fun visibles(p: Peticion): List<Equipo> = datos.equipos.filter { p.permisos.equipo(it.id) }
+
     /**
-     * El grupo de la casa. Cualquier miembro (o la administración) ve la lista; cada miembro cambia su propio nombre;
-     * un administrador renombra, nombra o quita administradores y saca miembros.
+     * El grupo de la casa. Cualquier persona (o la administración) ve la lista; cada una maneja lo suyo (`yo`);
+     * un administrador invita, cambia nombres, roles y permisos, saca personas o dispositivos y genera códigos de
+     * recuperación. Sin el permiso de presencia, la lista no dice dónde está cada uno.
      */
     private fun grupo(p: Peticion, seg: List<String>): Respuesta {
-        val yo = p.miembro
+        val yo = p.persona
         if (yo == null && !p.administra) return Respuesta.error(403, "solo_miembros")
+        val g = datos.grupo
         return when {
-            seg.isEmpty() -> soloGet(p) {
-                Respuesta(
-                    200,
-                    JSONObject().put("yo", yo?.id ?: JSONObject.NULL).put("administro", p.administra)
-                        .put("miembros", JSONArray(datos.dispositivos.lista().map { it.publico() })),
-                )
-            }
-            seg == listOf("yo") -> {
-                if (p.metodo != "PUT") return Respuesta.error(405, "metodo")
+            seg.isEmpty() -> soloGet(p) { Respuesta(200, listaGrupo(p)) }
+            seg.firstOrNull() == "yo" -> {
                 if (yo == null) return Respuesta.error(403, "solo_miembros")
-                val o = p.json() ?: return invalido("el cuerpo no es JSON")
-                if (!o.has("nombre")) return invalido("falta «nombre»")
-                resultado(datos.dispositivos.cambiar(yo.id, nombre = o.optString("nombre")))
+                lomio(p, yo, seg.drop(1))
             }
-            seg.size == 1 -> {
+            seg.firstOrNull() == "invitaciones" -> {
                 if (!p.administra) return Respuesta.error(403, "solo_administracion")
-                when (p.metodo) {
-                    "PUT" -> {
-                        val o = p.json() ?: return invalido("el cuerpo no es JSON")
-                        val nombre = if (o.has("nombre")) o.optString("nombre") else null
-                        val admin = if (o.has("admin")) o.optBoolean("admin") else null
-                        resultado(datos.dispositivos.cambiar(seg[0], nombre, admin))
-                    }
-                    "DELETE" -> sacar(seg[0])
-                    else -> Respuesta.error(405, "metodo")
+                invitaciones(p, seg.drop(1))
+            }
+            !p.administra -> Respuesta.error(403, "solo_administracion")
+            seg.size == 1 -> when (p.metodo) {
+                "PUT" -> {
+                    val o = p.json() ?: return invalido("el cuerpo no es JSON")
+                    val nombre = if (o.has("nombre")) o.optString("nombre") else null
+                    val admin = if (o.has("admin")) o.optBoolean("admin") else null
+                    val permisos = if (o.has("permisos")) Permisos.desde(o.optJSONObject("permisos") ?: return invalido("«permisos» no es un objeto")) else null
+                    g.cambiar(seg[0], nombre, admin, permisos).fold({ Respuesta(200, publica(it, p, g.dispositivos())) }, ::fallo)
                 }
+                "DELETE" -> g.sacar(seg[0]).fold({ Respuesta(200, JSONObject().put("revocado", true)) }, ::fallo)
+                else -> Respuesta.error(405, "metodo")
+            }
+            seg.size == 2 && seg[1] == "recuperacion" ->
+                if (p.metodo != "POST") Respuesta.error(405, "metodo")
+                else g.codigoRecuperacion(seg[0], yo?.id).fold(
+                    { (c, codigo) -> Respuesta(201, JSONObject().put("codigo", codigo).put("vence", c.vence).put("persona", c.persona)) },
+                    ::fallo,
+                )
+            seg.size == 3 && seg[1] == "dispositivos" ->
+                if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
+                else g.sacarDispositivo(seg[2], dePersona = seg[0]).fold({ Respuesta(200, JSONObject().put("revocado", true)) }, ::fallo)
+            else -> Respuesta.error(404, "no_existe")
+        }
+    }
+
+    /** `/api/v1/grupo/yo…`: lo que cada persona maneja de sí misma. */
+    private fun lomio(p: Peticion, yo: Persona, seg: List<String>): Respuesta {
+        val g = datos.grupo
+        return when {
+            seg.isEmpty() -> when (p.metodo) {
+                "PUT" -> {
+                    val o = p.json() ?: return invalido("el cuerpo no es JSON")
+                    if (!o.has("nombre")) return invalido("falta «nombre»")
+                    g.cambiar(yo.id, nombre = o.optString("nombre")).fold({ Respuesta(200, publica(it, p, g.dispositivos())) }, ::fallo)
+                }
+                "DELETE" -> g.sacar(yo.id).fold({ Respuesta(200, JSONObject().put("revocado", true)) }, ::fallo)
+                else -> Respuesta.error(405, "metodo")
+            }
+            seg == listOf("usuario") -> {
+                if (p.metodo != "POST") return Respuesta.error(405, "metodo")
+                val o = p.json() ?: return invalido("el cuerpo no es JSON")
+                g.crearUsuario(yo.id, o.optString("usuario"), o.optString("contrasena"))
+                    .fold({ Respuesta(200, JSONObject().put("usuario", it.usuario)) }, ::fallo)
+            }
+            seg == listOf("contrasena") -> {
+                if (p.metodo != "PUT") return Respuesta.error(405, "metodo")
+                val o = p.json() ?: return invalido("el cuerpo no es JSON")
+                g.cambiarContrasena(yo.id, o.optString("actual"), o.optString("nueva"))
+                    .fold({ datos.cuenta.cerrarDe(yo.id); Respuesta(200, JSONObject().put("cambiada", true)) }, ::fallo)
+            }
+            seg == listOf("dispositivos") -> soloGet(p) {
+                val actual = p.acceso?.dispositivo?.id
+                Respuesta(200, JSONObject().put("dispositivos", JSONArray(g.dispositivosDe(yo.id).map {
+                    it.publico().put("este", it.id == actual)
+                })))
+            }
+            seg.size == 2 && seg[0] == "dispositivos" ->
+                if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
+                else g.sacarDispositivo(seg[1], dePersona = yo.id).fold({ Respuesta(200, JSONObject().put("revocado", true)) }, ::fallo)
+            seg == listOf("avisos") -> {
+                if (p.metodo != "POST") return Respuesta.error(405, "metodo")
+                val d = p.acceso?.dispositivo ?: return Respuesta.error(403, "solo_miembros")
+                g.nuevaClaveAvisos(d.id).fold({ Respuesta(200, JSONObject().put("claveAvisos", it)) }, ::fallo)
             }
             else -> Respuesta.error(404, "no_existe")
         }
     }
 
-    /**
-     * Novedades para los avisos: `GET /api/v1/novedades` (las últimas 20) o `GET /api/v1/novedades/{id}` (las
-     * posteriores a esa). Sólo miembros y administración; las marcadas `soloAdmin`, sólo administradores.
-     */
-    private fun novedades(p: Peticion, seg: List<String>): Respuesta {
-        if (p.miembro == null && !p.administra) return Respuesta.error(403, "solo_miembros")
-        if (p.metodo != "GET") return Respuesta.error(405, "metodo")
-        val n = datos.novedades
-        val lista = when {
-            seg.isEmpty() -> n.desde(0, p.administra).takeLast(20)
-            seg.size == 1 -> n.desde(seg[0].toLongOrNull() ?: return invalido("id inválido"), p.administra)
-            else -> return Respuesta.error(404, "no_existe")
+    /** `/api/v1/grupo/invitaciones…` (sólo administradores). */
+    private fun invitaciones(p: Peticion, seg: List<String>): Respuesta {
+        val g = datos.grupo
+        return when {
+            seg.isEmpty() -> when (p.metodo) {
+                "GET" -> Respuesta(200, JSONObject().put("invitaciones", JSONArray(g.invitaciones().map { it.publico() })))
+                "POST" -> {
+                    val o = p.json() ?: return invalido("el cuerpo no es JSON")
+                    val horas = o.optLong("venceHoras", Grupo.VIGENCIA_INVITACION / 3_600_000L)
+                    g.invitar(
+                        o.optString("nombre"), o.optBoolean("admin"), Permisos.desde(o.optJSONObject("permisos")),
+                        horas * 3_600_000L, p.persona?.id,
+                    ).fold({ (c, codigo) ->
+                        Respuesta(201, c.publico().put("codigo", codigo).put("enlace", enlaceInvitacion(codigo)))
+                    }, ::fallo)
+                }
+                else -> Respuesta.error(405, "metodo")
+            }
+            seg.size == 1 ->
+                if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
+                else g.revocarInvitacion(seg[0]).fold({ Respuesta(200, JSONObject().put("revocada", true)) }, ::fallo)
+            else -> Respuesta.error(404, "no_existe")
         }
-        return Respuesta(200, JSONObject().put("ultimo", n.ultimo()).put("novedades", JSONArray(lista.map { it.json() })))
     }
 
-    private fun resultado(r: Result<Dispositivo>): Respuesta = r.fold(
-        { Respuesta(200, it.publico()) },
-        { fallo(it) },
-    )
+    /** `umbral://unirse?v=1&n=<casa>&h=<hosts, Tailscale primero>&p=<puerto>&c=<código>`. */
+    private fun enlaceInvitacion(codigo: String): String {
+        val c = datos.datosCentral()
+        val hosts = c.optJSONArray("hosts") ?: JSONArray()
+        val lista = (0 until hosts.length()).map { hosts.getString(it) }.sortedBy { if (Red.esTailscale(it)) 0 else 1 }
+        fun cod(t: String) = java.net.URLEncoder.encode(t, "UTF-8")
+        return "umbral://unirse?v=1&n=${cod(c.optString("nombre", "Central"))}&h=${cod(lista.joinToString(","))}" +
+            "&p=${c.optInt("puerto")}&c=${cod(codigo)}"
+    }
 
-    private fun sacar(id: String): Respuesta = datos.dispositivos.revocar(id).fold(
-        { Respuesta(200, JSONObject().put("revocado", true)) },
-        { fallo(it) },
-    )
+    /** El grupo como lo ve quien pregunta. */
+    private fun listaGrupo(p: Peticion): JSONObject {
+        val g = datos.grupo
+        val dispositivos = g.dispositivos()
+        val yo = p.persona
+        return JSONObject()
+            .put("yo", yo?.id ?: JSONObject.NULL)
+            .put("administro", p.administra)
+            .put("tieneUsuario", yo?.usuario != null)
+            .put("usuario", yo?.usuario ?: JSONObject.NULL)
+            .put("permisos", p.permisos.json())
+            .put("miembros", JSONArray(g.personas().map { publica(it, p, dispositivos) }))
+    }
 
-    private fun fallo(e: Throwable): Respuesta = when (e.message) {
-        Dispositivos.DESCONOCIDO -> Respuesta.error(404, Dispositivos.DESCONOCIDO)
-        Dispositivos.ULTIMO_ADMIN -> Respuesta(
-            409,
-            JSONObject().put("error", Dispositivos.ULTIMO_ADMIN)
-                .put("detalle", "la casa necesita al menos un administrador: nombrá a otro antes"),
+    /**
+     * Una persona como la ve quien pregunta: dónde está sólo con permiso de presencia (cada uno se ve a sí mismo);
+     * usuario, permisos y dispositivos, sólo los administradores.
+     */
+    private fun publica(m: Persona, p: Peticion, dispositivos: List<Dispositivo>): JSONObject {
+        val g = datos.grupo
+        val suyos = dispositivos.filter { it.persona == m.id }
+        val ve = p.permisos.presencia || m.id == p.persona?.id
+        val o = JSONObject().put("id", m.id).put("nombre", m.nombre).put("admin", m.admin)
+            .put("modelo", suyos.maxByOrNull { it.ultimo }?.modelo ?: "")
+            .put("lugar", (if (ve) g.lugar(m.id, dispositivos) else null) ?: JSONObject.NULL)
+            .put("ultimo", if (ve) g.ultimo(m.id, dispositivos) else JSONObject.NULL)
+        if (p.administra) {
+            o.put("usuario", m.usuario ?: JSONObject.NULL).put("permisos", m.permisos.json())
+                .put("dispositivos", JSONArray(suyos.map { it.publico() }))
+        }
+        return o
+    }
+
+    /**
+     * Novedades para los avisos: `GET /api/v1/novedades` (las últimas 20) o `GET /api/v1/novedades/{id}` (las
+     * posteriores a esa). Cada persona ve las que le permiten sus permisos y las dirigidas a ella; las marcadas
+     * `soloAdmin`, sólo los administradores. Trae `yo` para que el trabajo en segundo plano no tenga que pedir el grupo.
+     */
+    private fun novedades(p: Peticion, seg: List<String>): Respuesta {
+        if (p.persona == null && !p.administra) return Respuesta.error(403, "solo_miembros")
+        if (p.metodo != "GET") return Respuesta.error(405, "metodo")
+        val n = datos.novedades
+        val quien = p.persona
+        val lista = when {
+            seg.isEmpty() -> n.desde(0, quien).takeLast(20)
+            seg.size == 1 -> n.desde(seg[0].toLongOrNull() ?: return invalido("id inválido"), quien)
+            else -> return Respuesta.error(404, "no_existe")
+        }
+        return Respuesta(
+            200,
+            JSONObject().put("ultimo", n.ultimo()).put("yo", quien?.id ?: JSONObject.NULL)
+                .put("novedades", JSONArray(lista.map { it.json() })),
         )
-        else -> invalido(e.message ?: "pedido inválido")
+    }
+
+    private fun grupoIlegible() = Respuesta(503, JSONObject().put("error", Grupo.GRUPO_ILEGIBLE).put("detalle", Grupo.DETALLE_GRUPO_ILEGIBLE))
+
+    private fun sinPermiso() = Respuesta(403, JSONObject().put("error", "sin_permiso").put("detalle", "no tenés permiso para esto"))
+
+    private fun fallo(e: Throwable): Respuesta {
+        val f = e as? FalloGrupo ?: return invalido(e.message ?: "pedido inválido")
+        val codigo = when (f.codigo) {
+            Grupo.DESCONOCIDO -> 404
+            Grupo.ULTIMO_ADMIN, Grupo.USUARIO_OCUPADO, Grupo.YA_TIENE_USUARIO, Grupo.DEMASIADAS_INVITACIONES -> 409
+            Grupo.CREDENCIALES, Grupo.CODIGO_INVALIDO -> 401
+            Grupo.CODIGO_USADO, Grupo.CODIGO_VENCIDO -> 410
+            Grupo.CONTRASENA_ACTUAL, Grupo.NECESITA_INVITACION, Grupo.SOLO_ADMINISTRACION -> 403
+            Grupo.SIN_USUARIO -> 409
+            Grupo.GRUPO_ILEGIBLE -> 503
+            else -> 400
+        }
+        val o = JSONObject().put("error", f.codigo).put("detalle", f.message ?: "")
+        f.hasta?.let { o.put("hasta", it) }
+        return Respuesta(codigo, o, contarIntento = codigo == 410)
     }
 
     private suspend fun admin(p: Peticion, seg: List<String>): Respuesta = when {
@@ -226,7 +376,7 @@ class Api(
         seg == listOf("actualizacion", "instalar") ->
             if (p.metodo != "POST") Respuesta.error(405, "metodo")
             else { datos.instalarActualizacion(); Respuesta(202, datos.actualizacion()) }
-        seg == listOf("central") -> soloGet(p) { Respuesta(200, datos.info()) }
+        seg == listOf("central") -> soloGet(p) { Respuesta(200, datos.info().put("grupoIlegible", !datos.grupo.legible())) }
         seg == listOf("equipos") -> when (p.metodo) {
             "GET" -> Respuesta(200, JSONObject().put("equipos", JSONArray(datos.equipos.map { configuracion(it) })))
             "POST" -> alta(p.json())
@@ -250,16 +400,24 @@ class Api(
             if (p.metodo != "POST") Respuesta.error(405, "metodo")
             else Respuesta(200, JSONObject().put("enlace", datos.cambiarClaveCelulares()))
         seg == listOf("usuario") -> when (p.metodo) {
-            "GET" -> Respuesta(200, JSONObject().put("usuario", datos.cuenta.usuario ?: JSONObject.NULL).put("rol", p.rol.name))
+            "GET" -> {
+                val persona = (if (p.rol == Rol.PANEL) p.credencial?.let { datos.cuenta.personaDe(it) } else null)?.let { datos.grupo.persona(it) }
+                Respuesta(200, JSONObject().put("usuario", persona?.usuario ?: datos.cuenta.usuario ?: JSONObject.NULL)
+                    .put("nombre", persona?.nombre ?: JSONObject.NULL).put("rol", p.rol.name)
+                    .put("personas", datos.grupo.hayAdministradorConUsuario()))
+            }
             "POST" -> cambiarUsuario(p)
             else -> Respuesta.error(405, "metodo")
         }
         seg == listOf("dispositivos") -> soloGet(p) {
-            Respuesta(200, JSONObject().put("dispositivos", JSONArray(datos.dispositivos.lista().map { it.publico() })))
+            val personas = datos.grupo.personas().associateBy { it.id }
+            Respuesta(200, JSONObject().put("dispositivos", JSONArray(datos.grupo.dispositivos().map {
+                it.publico().put("persona", it.persona).put("nombre", personas[it.persona]?.nombre ?: "")
+            })))
         }
         seg.size == 2 && seg[0] == "dispositivos" ->
             if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
-            else sacar(seg[1])
+            else datos.grupo.sacarDispositivo(seg[1]).fold({ Respuesta(200, JSONObject().put("revocado", true)) }, ::fallo)
         seg == listOf("sesion") ->
             if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
             else {
@@ -274,50 +432,128 @@ class Api(
      * bloqueo del servidor. Null si la ruta no es de estas.
      */
     fun publico(p: Peticion): Respuesta? {
-        if (p.ruta.trimEnd('/') == "/api/v1/vincular") return vincular(p)
+        when (p.ruta.trimEnd('/')) {
+            "/api/v1/vincular" -> return vincular(p)
+            "/api/v1/unirse" -> return deApp(p) { o, app ->
+                datos.grupo.unirse(o.optString("codigo"), o.optString("usuario"), o.optString("contrasena"), o.optString("dispositivo"), app)
+                    .fold({ alta(it) }, ::fallo)
+            }
+            "/api/v1/entrar" -> return deApp(p) { o, app ->
+                datos.grupo.entrar(o.optString("usuario"), o.optString("contrasena"), o.optString("dispositivo"), app)
+                    .fold({ alta(it) }, ::fallo)
+            }
+            "/api/v1/recuperar" -> return deApp(p) { o, _ ->
+                datos.grupo.recuperar(o.optString("codigo"), o.optString("contrasena"))
+                    .fold({ datos.cuenta.cerrarDe(it.id); Respuesta(200, JSONObject().put("usuario", it.usuario)) }, ::fallo)
+            }
+        }
         if (p.ruta.trimEnd('/') != "/api/v1/sesion") return null
         val c = datos.cuenta
+        val g = datos.grupo
         return when (p.metodo) {
-            "GET" -> Respuesta(200, JSONObject().put("hayUsuario", c.hayUsuario))
+            "GET" -> Respuesta(200, JSONObject().put("hayUsuario", c.hayUsuario || g.hayAdministradorConUsuario()))
             "POST" -> {
-                if (!c.hayUsuario) return Respuesta.error(409, "sin_usuario")
                 val o = p.json() ?: return invalido("el cuerpo no es JSON")
-                val s = c.entrar(o.optString("usuario"), o.optString("contrasena"), o.optBoolean("recordar"))
+                // Con el grupo ilegible no se sabe quién administra: ni las personas ni la cuenta única de antes.
+                if (!g.legible()) return grupoIlegible()
+                val usuario = o.optString("usuario")
+                val contrasena = o.optString("contrasena")
+                val recordar = o.optBoolean("recordar")
+                // Desde que alguna persona administradora tiene usuario, se entra con esos usuarios (los de Umbral).
+                if (g.hayAdministradorConUsuario()) {
+                    return g.verificarAdministrador(usuario, contrasena).fold({ persona ->
+                        sesionPanel(c.entrarComo(persona.id, recordar), persona.usuario)
+                    }, ::fallo)
+                }
+                if (!c.hayUsuario) return Respuesta.error(409, "sin_usuario")
+                val s = c.entrar(usuario, contrasena, recordar)
                     ?: return Respuesta(401, JSONObject().put("error", "credenciales").put("detalle", "usuario o contraseña incorrectos"))
-                Respuesta(200, JSONObject().put("token", s.token).put("vence", s.vence).put("usuario", c.usuario))
+                // La cuenta única de antes de la 1.7 pasa a la persona administradora más antigua, con el mismo usuario y
+                // contraseña; desde ahí cada administrador entra con el suyo.
+                val hash = c.hashGuardado()
+                val heredera = hash?.let { g.adoptarCuentaPanel(usuario, it) }
+                if (heredera != null) {
+                    c.olvidar()
+                    return sesionPanel(c.entrarComo(heredera.id, recordar), heredera.usuario)
+                }
+                sesionPanel(s, c.usuario)
             }
             else -> Respuesta.error(405, "metodo")
         }
     }
 
+    private fun sesionPanel(s: Sesion, usuario: String?) =
+        Respuesta(200, JSONObject().put("token", s.token).put("vence", s.vence).put("usuario", usuario ?: JSONObject.NULL))
+
     /**
-     * Vínculo automático: una app de la casa (WOL, Cámaras) se vincula sola, sin QR. Sólo si:
-     *  - llega por Tailscale (la cuenta de Tailscale es la que dice que el equipo es del usuario);
-     *  - trae `X-Central-App` (un navegador no puede mandarlo sin un preflight que la Central no acepta);
+     * Lo que piden las apps sin clave (vincular, unirse, entrar, recuperar) sólo se atiende si:
+     *  - trae `X-Central-App` de una app conocida (un navegador no puede mandarlo sin un preflight que la Central no acepta);
      *  - no trae `Origin` (no viene de una página web).
-     * Cada vínculo cuenta para el bloqueo de 10 intentos por minuto.
+     * La red ya la controla el servidor: sólo la de casa y Tailscale.
      */
-    private fun vincular(p: Peticion): Respuesta {
+    private inline fun deApp(p: Peticion, f: (JSONObject, String) -> Respuesta): Respuesta {
         if (p.metodo != "POST") return Respuesta.error(405, "metodo")
         val app = p.cabeceras["x-central-app"]?.trim()?.lowercase()
         if (app == null || app !in APPS) return Respuesta.error(400, "app_desconocida")
         if (p.cabeceras.containsKey("origin")) return Respuesta.error(403, "origen_no_permitido")
-        if (!Red.esTailscale(p.ip.hostAddress ?: "")) {
-            return Respuesta(403, JSONObject().put("error", "solo_tailscale").put("detalle", "el vínculo automático es sólo por Tailscale"))
-        }
-        val nombre = p.json()?.optString("dispositivo").orEmpty()
-        val (d, clave) = datos.dispositivos.vincular(nombre, app)
-        return Respuesta(
-            201,
-            JSONObject().put("clave", clave).put("dispositivo", JSONObject().put("id", d.id).put("nombre", d.nombre).put("admin", d.admin))
-                .put("central", datos.datosCentral()),
-            contarIntento = true,
-        )
+        val o = p.json() ?: return invalido("el cuerpo no es JSON")
+        return f(o, app)
     }
 
+    /** Un dispositivo nuevo: sus dos claves y cómo llegar a la Central. Cuenta para el bloqueo por intentos. */
+    private fun alta(a: Alta) = Respuesta(
+        201,
+        JSONObject().put("clave", a.clave).put("claveAvisos", a.claveAvisos)
+            .put("persona", JSONObject().put("id", a.persona.id).put("nombre", a.persona.nombre).put("admin", a.persona.admin)
+                .put("usuario", a.persona.usuario ?: JSONObject.NULL))
+            // «dispositivo» con el id de la persona: así lo leen las apps anteriores a las personas.
+            .put("dispositivo", JSONObject().put("id", a.persona.id).put("nombre", a.persona.nombre).put("admin", a.persona.admin))
+            .put("idDispositivo", a.dispositivo.id)
+            .put("central", datos.datosCentral()),
+        contarIntento = true,
+    )
+
+    /**
+     * Vínculo automático: el primer celular de una casa vacía se une solo y la administra. Sólo por Tailscale (ver
+     * [deApp]). Con la casa ya armada responde 403 `necesita_invitacion`: se entra con una invitación ([Grupo.unirse]).
+     */
+    private fun vincular(p: Peticion): Respuesta = deApp(p.copiaSinCuerpoVacio()) { o, app ->
+        if (!Red.esTailscale(p.ip.hostAddress ?: "")) {
+            return@deApp Respuesta(403, JSONObject().put("error", "solo_tailscale").put("detalle", "el vínculo automático es sólo por Tailscale"))
+        }
+        val usuario = if (o.has("usuario")) o.optString("usuario") else null
+        val contrasena = if (o.has("contrasena")) o.optString("contrasena") else null
+        datos.grupo.vincular(o.optString("dispositivo"), app, usuario, contrasena).fold({ alta(it) }, ::fallo)
+    }
+
+    /** `/vincular` de las apps viejas puede venir sin cuerpo: cuenta como `{}`. */
+    private fun Peticion.copiaSinCuerpoVacio(): Peticion =
+        if (cuerpo.isBlank()) Peticion(metodo, ruta, ip, rol, "{}", credencial, cabeceras, acceso) else this
+
+    /**
+     * Usuario del panel. Con la sesión de una persona administradora, cambia su contraseña (la de Umbral; pide la actual
+     * y cierra sus sesiones del panel). Con el QR de la Central, si ya hay administradores con usuario, restablece la
+     * contraseña de uno de ellos sin pedir la actual (recuperación). Si no, la cuenta única de antes.
+     */
     private fun cambiarUsuario(p: Peticion): Respuesta {
         val o = p.json() ?: return invalido("el cuerpo no es JSON")
+        if (!datos.grupo.legible()) return grupoIlegible()
         val c = datos.cuenta
+        val g = datos.grupo
+        val persona = if (p.rol == Rol.PANEL) p.credencial?.let { c.personaDe(it) } else null
+        if (persona != null) {
+            return g.cambiarContrasena(persona, o.optString("actual"), o.optString("contrasena")).fold({
+                c.cerrarDe(persona)
+                Respuesta(200, JSONObject().put("usuario", it.usuario))
+            }, ::fallo)
+        }
+        if (g.hayAdministradorConUsuario()) {
+            if (p.rol != Rol.ADMIN) return Respuesta.error(403, "solo_con_la_central")
+            return g.restablecerAdministrador(o.optString("usuario"), o.optString("contrasena")).fold({
+                c.cerrarDe(it.id)
+                Respuesta(200, JSONObject().put("usuario", it.usuario))
+            }, ::fallo)
+        }
         // Desde una sesión del panel hace falta la contraseña actual; con el QR de la Central (celular en la mano), no.
         if (p.rol == Rol.PANEL && c.hayUsuario && !c.contrasenaCorrecta(o.optString("actual"))) {
             return Respuesta(403, JSONObject().put("error", "contrasena_actual").put("detalle", "la contraseña actual no es correcta"))

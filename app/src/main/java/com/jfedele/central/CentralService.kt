@@ -105,7 +105,7 @@ class CentralService : Service() {
             override fun instalarActualizacion() = Actualizador.actualizar(ctx)
             override fun actualizarSola(si: Boolean) { almacen.actualizarSola = si }
             override val novedades = Novedades(almacen)
-            override val dispositivos = Dispositivos(almacen, novedades = novedades)
+            override val grupo = Grupo(almacen, novedades = novedades)
             override fun datosCentral(): JSONObject = JSONObject()
                 .put("nombre", Build.MODEL ?: "Central")
                 .put("hosts", JSONArray(Red.direcciones()))
@@ -115,19 +115,18 @@ class CentralService : Service() {
         val almacenCamaras = AlmacenCamaras(this)
         val router = Router(almacen, datos.novedades)
         val api = Api(datos, acciones, version, router = ApiRouter(router), camaras = ApiCamaras(almacenCamaras, { almacen.puerto + 1 }, Descubrimiento.buscador(this)))
-        val porClave = Servidor.porClaves { mapOf(Rol.ADMIN to almacen.claveAdmin, Rol.CELULAR to almacen.clave) }
-        // Clave fija (QR) o clave propia de un dispositivo vinculado solo.
-        val porClaveODispositivo: (String) -> Rol? = { c -> porClave(c) ?: Rol.DISPOSITIVO.takeIf { datos.dispositivos.validar(c) != null } }
+        // Ver Credenciales: desde la 1.7 la clave fija de los celulares del QR no se acepta más.
+        val cred = Credenciales({ almacen.claveAdmin }, datos.grupo, datos.cuenta)
         val s = Servidor(
             almacen.puerto,
-            { credencial -> porClaveODispositivo(credencial) ?: Rol.PANEL.takeIf { datos.cuenta.valida(credencial) } },
+            cred::api,
             api::atender, ::anotarAcceso,
             { p -> (if (p.metodo == "GET") archivoPanel(p.ruta) else null) ?: api.publico(p) },
         )
         // Pasarela de video de las cámaras (puerto de la API + 1). Si no abre, la Central sigue sin video de cámaras.
-        val p = Pasarela(almacen.puerto + 1, porClaveODispositivo, { almacenCamaras.camaras }, { ip, rol, c ->
+        val p = Pasarela(almacen.puerto + 1, cred::pasarela, { almacenCamaras.camaras }, { ip, rol, c ->
             anotarAcceso(Peticion("VIDEO", "/camaras/${c.id}", ip, rol))
-        })
+        }, puedeVer = cred::puedeVer)
         runCatching { p.iniciar(); pasarela = p }
         try {
             s.iniciar()

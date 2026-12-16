@@ -106,9 +106,20 @@ data class VinculoMonitor(val nombre: String, val mac: String?, val link: Monito
  * Van en el almacenamiento protegido por dispositivo: así la Central puede arrancar después de un reinicio aunque
  * nadie haya puesto el PIN todavía (el celular queda en casa, enchufado y sin nadie que lo desbloquee).
  */
-class Almacen(context: Context) : GuardaCuenta, GuardaDispositivos, GuardaNovedades, GuardaRouter {
+class Almacen(context: Context) : GuardaCuenta, GuardaGrupo, GuardaNovedades, GuardaRouter {
     private val prefs = abrir(context.applicationContext)
 
+    /** Personas, dispositivos y códigos (desde la 1.7). */
+    override var grupo: String?
+        get() = prefs.getString("grupo", null)
+        set(v) { prefs.edit().putString("grupo", v).commit() }
+
+    /** Copia del grupo cuando no se pudo leer (ver Grupo.ilegible): se guarda aparte para no perderlo. */
+    override var grupoIlegible: String?
+        get() = prefs.getString("grupoIlegible", null)
+        set(v) { prefs.edit().putString("grupoIlegible", v).commit() }
+
+    /** Miembros de las versiones anteriores: se migran a [grupo] la primera vez y quedan como estaban. */
     override var dispositivos: String?
         get() = prefs.getString("dispositivos", null)
         set(v) { prefs.edit().putString("dispositivos", v).commit() }

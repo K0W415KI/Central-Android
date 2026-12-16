@@ -21,9 +21,12 @@ class ApiCamarasTest {
         RespuestaOnvif(200, "<ok/>")
     }
 
-    private fun pedir(ruta: String, metodo: String = "GET", rol: Rol = Rol.CELULAR, cuerpo: String = "") = runBlocking {
+    private fun pedir(ruta: String, metodo: String = "GET", rol: Rol = Rol.CELULAR, cuerpo: String = "",
+                      permisos: Permisos = Permisos.TODOS) = runBlocking {
         val seg = ruta.trim('/').split('/')
-        api.atender(Peticion(metodo, ruta, InetAddress.getLoopbackAddress(), rol, cuerpo), seg)
+        // Con rol DISPOSITIVO, una persona de la casa con [permisos] (la Api la resuelve antes de llegar acá).
+        val acceso = if (rol == Rol.DISPOSITIVO) Acceso(Persona("p", "Mamá", permisos = permisos), Dispositivo("d", "p", "A14", "wol", "h"), true) else null
+        api.atender(Peticion(metodo, ruta, InetAddress.getLoopbackAddress(), rol, cuerpo, acceso = acceso), seg)
     }
 
     private val alta = """{"id":"cam-1","nombre":"Frente","host":"192.168.0.70"}"""
@@ -44,9 +47,10 @@ class ApiCamarasTest {
     }
 
     @Test
-    fun `el celular ve la lista sin direcciones y el puerto de la pasarela`() {
+    fun `una sesion del panel ve la lista sin direcciones y el puerto de la pasarela`() {
+        // Antes era la clave fija de celulares del QR (Rol.CELULAR): desde la 1.7 no tiene permisos (ver Credenciales).
         pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, alta)
-        val r = pedir("/api/v1/camaras")!!
+        val r = pedir("/api/v1/camaras", rol = Rol.PANEL)!!
         val o = r.cuerpo
         assertEquals(47813, o.getInt("pasarela"))
         val c = o.getJSONArray("camaras").getJSONObject(0)
@@ -57,12 +61,15 @@ class ApiCamarasTest {
     @Test
     fun `reenvia ONVIF solo a servicios conocidos de camaras dadas de alta`() {
         pedir("/api/v1/admin/camaras", "POST", Rol.ADMIN, alta)
-        val r = pedir("/api/v1/camaras/cam-1/onvif/ptz_service", "POST", cuerpo = "<s:Envelope/>")!!
+        val r = pedir("/api/v1/camaras/cam-1/onvif/ptz_service", "POST", Rol.DISPOSITIVO, cuerpo = "<s:Envelope/>")!!
         assertEquals(200, r.codigo)
         assertEquals("<ok/>", String(r.datos))
         assertEquals(listOf(Triple("cam-1", "ptz_service", "<s:Envelope/>")), reenviados)
-        assertEquals(404, pedir("/api/v1/camaras/cam-1/onvif/../../etc", "POST")!!.codigo)
-        assertEquals(404, pedir("/api/v1/camaras/otra/onvif/ptz_service", "POST")!!.codigo)
+        assertEquals(404, pedir("/api/v1/camaras/cam-1/onvif/../../etc", "POST", Rol.DISPOSITIVO)!!.codigo)
+        assertEquals(404, pedir("/api/v1/camaras/otra/onvif/ptz_service", "POST", Rol.DISPOSITIVO)!!.codigo)
+        // Ni la clave de administración del QR ni un pedido sin persona mueven cámaras.
+        assertEquals(403, pedir("/api/v1/camaras/cam-1/onvif/ptz_service", "POST", Rol.ADMIN, "<s:Envelope/>")!!.codigo)
+        assertEquals(403, pedir("/api/v1/camaras/cam-1/onvif/ptz_service", "POST", Rol.CELULAR, "<s:Envelope/>")!!.codigo)
     }
 
     @Test
@@ -103,5 +110,9 @@ class ApiCamarasTest {
         val c = pedir("/api/v1/camaras", rol = Rol.DISPOSITIVO)!!.cuerpo.getJSONArray("camaras").getJSONObject(0)
         assertEquals("secreta-123", c.getString("contrasena"))
         assertEquals("192.168.0.70", c.getString("host"))
+        // Sin permiso para esa cámara, ni aparece ni se mueve.
+        val sinPermiso = Permisos(camaras = setOf("otra"))
+        assertEquals(0, pedir("/api/v1/camaras", rol = Rol.DISPOSITIVO, permisos = sinPermiso)!!.cuerpo.getJSONArray("camaras").length())
+        assertEquals(403, pedir("/api/v1/camaras/cam-1/onvif/ptz", "POST", Rol.DISPOSITIVO, "<x/>", sinPermiso)!!.codigo)
     }
 }

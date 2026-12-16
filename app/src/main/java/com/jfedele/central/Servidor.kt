@@ -16,11 +16,13 @@ import java.net.Socket
 import java.security.MessageDigest
 
 /**
- * Con qué entró el pedido: la clave de los celulares vinculados, la clave de administración del QR (prueba de que
- * se tiene el celular en la mano) o una sesión del panel abierta con usuario y contraseña.
+ * Con qué entró el pedido: la clave de administración del QR (prueba de que se tiene el celular de la Central en la
+ * mano), una sesión del panel abierta con usuario y contraseña o la clave propia de un dispositivo.
+ * [CELULAR] era la clave fija de los celulares del QR: desde la 1.7 no se acepta (ver [Credenciales]) y queda sólo
+ * como el rol de un pedido que todavía no se autenticó.
  */
 enum class Rol { CELULAR, ADMIN, PANEL,
-    /** Clave propia de un dispositivo que se vinculó solo por Tailscale (ver [Dispositivos]). */
+    /** Clave propia de un dispositivo de una persona de la casa (completa o de avisos; ver [Grupo]). */
     DISPOSITIVO;
     val administra: Boolean get() = this == ADMIN || this == PANEL
 }
@@ -35,16 +37,34 @@ class Peticion(
     val credencial: String? = null,
     /** Cabeceras en minúscula. */
     val cabeceras: Map<String, String> = emptyMap(),
-    /** El miembro de la casa que hizo el pedido (rol DISPOSITIVO), si se lo resolvió (ver [Api.atender]). */
-    val miembro: Dispositivo? = null,
+    /** La persona y el dispositivo que hicieron el pedido (rol DISPOSITIVO), si se los resolvió (ver [Api.atender]). */
+    val acceso: Acceso? = null,
 ) {
     /** El cuerpo como JSON, o null si no lo es. */
     fun json(): JSONObject? = runCatching { JSONObject(cuerpo) }.getOrNull()
 
-    /** Puede administrar la casa: clave de administración, sesión del panel o miembro administrador. */
-    val administra: Boolean get() = rol.administra || (rol == Rol.DISPOSITIVO && miembro?.admin == true)
+    /** La persona que hizo el pedido, si es de alguien. */
+    val persona: Persona? get() = acceso?.persona
 
-    fun conMiembro(m: Dispositivo?) = Peticion(metodo, ruta, ip, rol, cuerpo, credencial, cabeceras, m)
+    /** Puede administrar la casa: clave de administración, sesión del panel o persona administradora con su clave completa. */
+    val administra: Boolean get() = rol.administra || (rol == Rol.DISPOSITIVO && acceso?.administra == true)
+
+    /**
+     * Lo que puede ver y usar: lo de la persona con la clave de un dispositivo; todo con una sesión del panel (es de un
+     * administrador, o la cuenta única de antes de la 1.7). Nada con la clave de administración del QR ni sin
+     * autenticar: no son de ninguna persona (ver [Credenciales]).
+     */
+    val permisos: Permisos get() = when (rol) {
+        Rol.DISPOSITIVO -> acceso?.persona?.efectivos ?: SIN_PERMISOS
+        Rol.PANEL -> Permisos.TODOS
+        Rol.ADMIN, Rol.CELULAR -> SIN_PERMISOS
+    }
+
+    fun conAcceso(a: Acceso?) = Peticion(metodo, ruta, ip, rol, cuerpo, credencial, cabeceras, a)
+
+    companion object {
+        private val SIN_PERMISOS = Permisos(emptySet(), false, emptySet(), false)
+    }
 }
 
 class Respuesta(

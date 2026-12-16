@@ -6,7 +6,6 @@ const LLAVE = "central.llave";   // clave del QR de la Central: sólo en esta pe
 const TOKEN = "central.token";   // sesión con usuario y contraseña: en esta pestaña, o en el equipo con «Recordar»
 let equipos = [];
 let editando = null;     // id del equipo en el diálogo, o null si es nuevo
-let qrUrl = null;
 let temporizador = null;
 
 const token = () => sessionStorage.getItem(TOKEN) || localStorage.getItem(TOKEN);
@@ -42,9 +41,13 @@ async function pedir(metodo, ruta, cuerpo, conCredencial) {
     opciones.body = JSON.stringify(cuerpo);
   }
   const r = await fetch(ruta, opciones);
-  if (r.status === 429) throw new ErrorApi(429, { detalle: "Demasiados intentos fallidos. Esperá un minuto." });
   const tipo = r.headers.get("Content-Type") || "";
   const datos = tipo.includes("json") ? await r.json() : await r.blob();
+  if (r.status === 429) {
+    // Sólo el bloqueo de la dirección (un minuto). El de un usuario no se distingue de una contraseña mala: avisarlo
+    // delataría que ese usuario existe.
+    throw new ErrorApi(429, { detalle: "Demasiados intentos fallidos desde este equipo. Esperá un minuto." });
+  }
   if (!r.ok) throw new ErrorApi(r.status, datos);
   return datos;
 }
@@ -197,6 +200,7 @@ function pintarSalud(i) {
   const s = i.salud || {};
   const b = i.bateria || {};
   const problemas = [];
+  if (i.grupoIlegible) problemas.push(["grave", "La Central no pudo leer las personas de la casa: nadie puede entrar, unirse ni vincularse hasta resolverlo. Guardó una copia de lo que había; no la reinstales ni borres sus datos."]);
   if (s.desbloqueado === false) problemas.push(["grave", "El celular se reinició y nadie puso el PIN: la Central atiende en casa, pero Tailscale no arranca hasta desbloquearlo."]);
   if (s.tailscale === false) problemas.push(["grave", "Tailscale no está conectado: desde afuera no se llega a la Central."]);
   if (s.wifi === false) problemas.push(["grave", "El celular no está en el Wi-Fi de casa: no puede encender las PC."]);
@@ -264,32 +268,6 @@ async function guardarDesdeMonitor(ev) {
     $("error-monitor").textContent = err.message;
     $("error-monitor").hidden = false;
   }
-}
-
-async function verQr() {
-  try {
-    const png = await api("GET", "/api/v1/admin/vinculo.png");
-    if (qrUrl) URL.revokeObjectURL(qrUrl);
-    qrUrl = URL.createObjectURL(png);
-    $("qr").src = qrUrl;
-    $("qr").hidden = false;
-    $("ver-qr").textContent = "Ocultar código";
-  } catch (err) { avisar(`No se pudo mostrar el código: ${err.message}`); }
-}
-
-function alternarQr() {
-  if ($("qr").hidden) return verQr();
-  $("qr").hidden = true;
-  $("ver-qr").textContent = "Mostrar código";
-}
-
-async function cambiarClaveCelulares() {
-  if (!confirm("¿Cambiar la clave de los celulares? Los que ya están vinculados van a tener que volver a escanear el código.")) return;
-  try {
-    await api("POST", "/api/v1/admin/vinculo/clave");
-    avisar("Clave nueva. Volvé a vincular los celulares con este código.", true);
-    verQr();
-  } catch (err) { avisar(`No se pudo cambiar la clave: ${err.message}`); }
 }
 
 // ---------- Cámaras ----------
@@ -367,16 +345,15 @@ async function quitarCamara(c) {
 function pintarDispositivos(lista) {
   const ul = $("dispositivos");
   ul.replaceChildren();
-  if (!lista.length) { ul.append(el("li", "suave", "Ninguno vinculado solo todavía.")); return; }
-  const nombres = { wol: "Wake on LAN", camaras: "Cámaras" };
+  if (!lista.length) { ul.append(el("li", "suave", "Ningún dispositivo de la casa todavía.")); return; }
   for (const d of lista) {
     const li = el("li");
     const que = el("div", "que");
-    que.append(el("div", null, `${d.nombre} · ${nombres[d.app] || d.app}`));
+    que.append(el("div", null, `${d.nombre} · ${d.modelo}`));
     que.append(el("small", null, `Vinculado ${fecha(d.creado)} · último uso ${fecha(d.ultimo)}`));
     const b = el("button", "peligro", "Revocar");
     b.addEventListener("click", async () => {
-      if (!confirm(`¿Revocar ${d.nombre} (${nombres[d.app] || d.app})? Va a tener que volver a vincularse.`)) return;
+      if (!confirm(`¿Sacar ${d.modelo} de ${d.nombre}? Ese dispositivo deja de entrar; con su usuario puede volver a sumarlo.`)) return;
       try { await api("DELETE", `/api/v1/admin/dispositivos/${encodeURIComponent(d.id)}`); avisar("Revocado.", true); cargar(); }
       catch (e) { avisar(`No se pudo revocar: ${e.message}`); }
     });
@@ -425,8 +402,50 @@ let usuarioActual = null;
 function pintarCuenta(c) {
   usuarioActual = c.usuario;
   const como = c.rol === "ADMIN" ? "con el código de la Central" : token() && localStorage.getItem(TOKEN) ? "recordada en este equipo" : "en esta pestaña";
-  $("cuenta-texto").textContent = c.usuario ? `Usuario: ${c.usuario} · sesión ${como}.` : "Todavía no hay usuario creado.";
-  $("cambiar-contrasena").hidden = !c.usuario;
+  const quien = c.nombre ? `${c.nombre} (${c.usuario})` : c.usuario;
+  $("cuenta-texto").textContent = c.usuario
+    ? `${quien} · sesión ${como}.${c.personas ? " Es el mismo usuario y contraseña que usás en Umbral." : ""}`
+    : "Todavía no hay usuario creado.";
+  // Con el código de la Central y personas con usuario no hay sesión propia: no se «cambia» una contraseña, se
+  // restablece la de un administrador (el que la olvidó; puede ser el último).
+  const conCodigo = c.rol === "ADMIN" && c.personas;
+  $("cambiar-contrasena").hidden = !c.usuario || conCodigo;
+  $("restablecer-admin").hidden = !conCodigo;
+}
+
+/** Los administradores con usuario, para elegir a quién restablecerle la contraseña. */
+async function abrirRestablecer() {
+  const err = $("error-restablecer");
+  $("form-restablecer").reset();
+  err.hidden = true;
+  const sel = $("r-usuario");
+  sel.replaceChildren();
+  try {
+    const g = await api("GET", "/api/v1/grupo");
+    const admins = g.miembros.filter((m) => m.admin && m.usuario);
+    for (const m of admins) {
+      const o = el("option", null, `${m.nombre} (${m.usuario})`);
+      o.value = m.usuario;
+      sel.append(o);
+    }
+    if (!admins.length) { err.textContent = "No hay administradores con usuario."; err.hidden = false; }
+  } catch (e) { err.textContent = `No se pudo leer la lista: ${e.message}`; err.hidden = false; }
+  $("dialogo-restablecer").showModal();
+}
+
+async function restablecerAdmin(ev) {
+  ev.preventDefault();
+  const err = $("error-restablecer");
+  const usuario = $("r-usuario").value;
+  const nueva = $("r-nueva").value;
+  if (!usuario) { err.textContent = "Elegí un administrador."; err.hidden = false; return; }
+  if (nueva !== $("r-repetir").value) { err.textContent = "Las dos contraseñas nuevas no coinciden."; err.hidden = false; return; }
+  try {
+    // Con el código de la Central no se pide la actual (Api.cambiarUsuario → Grupo.restablecerAdministrador).
+    await api("POST", "/api/v1/admin/usuario", { usuario, contrasena: nueva });
+    $("dialogo-restablecer").close();
+    avisar(`Listo: ${usuario} ya puede entrar con la contraseña nueva.`, true);
+  } catch (e) { err.textContent = e.message; err.hidden = false; }
 }
 
 async function cambiarContrasena(ev) {
@@ -468,7 +487,9 @@ async function entrarConContrasena(ev) {
     err.hidden = true;
     entrar();
   } catch (e) {
-    err.textContent = e.estado === 401 ? "Usuario o contraseña incorrectos." : e.message;
+    err.textContent = e.estado === 401 ? "Usuario o contraseña incorrectos."
+      : e.estado === 403 && e.datos?.error === "solo_administracion" ? "El panel es sólo para quienes administran la casa."
+      : e.message;
     err.hidden = false;
   }
 }
@@ -504,6 +525,9 @@ document.addEventListener("DOMContentLoaded", () => {
     $("dialogo-contrasena").showModal();
   });
   $("cancelar-contrasena").addEventListener("click", () => $("dialogo-contrasena").close());
+  $("restablecer-admin").addEventListener("click", abrirRestablecer);
+  $("form-restablecer").addEventListener("submit", restablecerAdmin);
+  $("cancelar-restablecer").addEventListener("click", () => $("dialogo-restablecer").close());
   $("cerrar-sesion").addEventListener("click", () => salir());
   $("nueva-camara").addEventListener("click", () => abrirCamara(null));
   $("form-camara").addEventListener("submit", guardarCamara);
@@ -521,8 +545,6 @@ document.addEventListener("DOMContentLoaded", () => {
   $("form-monitor").addEventListener("submit", guardarDesdeMonitor);
   $("cancelar-equipo").addEventListener("click", () => $("dialogo-equipo").close());
   $("cancelar-monitor").addEventListener("click", () => $("dialogo-monitor").close());
-  $("ver-qr").addEventListener("click", alternarQr);
-  $("clave-celulares").addEventListener("click", cambiarClaveCelulares);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("panel").hidden) cargar(); });
   // Un enlace con la clave sobre una pestaña ya abierta sólo cambia el fragmento: no recarga la página.
   window.addEventListener("hashchange", arrancar);

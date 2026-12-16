@@ -62,8 +62,6 @@ fun CentralApp(almacen: Almacen) {
     var ips by remember { mutableStateOf(Red.direcciones()) }
     var sinRestriccion by remember { mutableStateOf(true) }
     var manual by remember { mutableStateOf<Equipo?>(null) }
-    var mostrarQr by remember { mutableStateOf(false) }
-    var clave by remember { mutableStateOf(almacen.clave) }
     var mostrarPanel by remember { mutableStateOf(false) }
     var claveAdmin by remember { mutableStateOf(almacen.claveAdmin) }
 
@@ -71,7 +69,6 @@ fun CentralApp(almacen: Almacen) {
     val cambios by Almacen.cambios.collectAsStateWithLifecycle()
     LaunchedEffect(cambios) {
         equipos = almacen.equipos
-        clave = almacen.clave
         claveAdmin = almacen.claveAdmin
     }
 
@@ -127,7 +124,6 @@ fun CentralApp(almacen: Almacen) {
         onEditar = { manual = it },
         onBorrar = { e -> guardar(equipos.filterNot { it.id == e.id }) },
         onEscanear = ::escanear,
-        onVincular = { mostrarQr = true },
         onAdministrar = { mostrarPanel = true },
     )
 
@@ -152,17 +148,6 @@ fun CentralApp(almacen: Almacen) {
             manual = null
         }
     }
-
-    if (mostrarQr) {
-        DialogoQr(
-            titulo = "Vincular un celular",
-            enlace = Vinculo.enlace(Build.MODEL ?: "Central", ips, almacen.puerto, clave),
-            texto = "En Wake on LAN tocá el ícono de QR y escaneá este código." +
-                if (ips.none { Red.esTailscale(it) }) " Sin Tailscale activo, el celular sólo va a llegar a la Central desde casa." else "",
-            onCambiarClave = { clave = almacen.cambiarClave(); aviso("Clave nueva: los celulares vinculados tienen que volver a escanear") },
-            onCerrar = { mostrarQr = false },
-        )
-    }
 }
 
 /** Pantalla sin estado propio (así se puede dibujar en las pruebas con datos de ejemplo). */
@@ -182,7 +167,6 @@ fun CentralPantalla(
     onEditar: (Equipo) -> Unit = {},
     onBorrar: (Equipo) -> Unit = {},
     onEscanear: () -> Unit = {},
-    onVincular: () -> Unit = {},
     onAdministrar: () -> Unit = {},
 ) {
     Scaffold(
@@ -233,13 +217,8 @@ fun CentralPantalla(
                     Text("Escanear código del Monitor")
                 }
             }
-            item {
-                Button(onClick = onVincular, enabled = estado.activa, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    Icon(Icons.Rounded.PhoneAndroid, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Vincular un celular")
-                }
-            }
+            // Desde la 1.7 no hay QR para vincular celulares: su clave fija no se acepta (ver Credenciales). Los
+            // celulares se unen solos (el primero) o con una invitación desde Umbral.
             item {
                 OutlinedButton(onClick = onAdministrar, enabled = estado.activa, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                     Icon(Icons.Rounded.Language, null, Modifier.size(18.dp))
