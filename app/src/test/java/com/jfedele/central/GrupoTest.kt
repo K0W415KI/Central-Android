@@ -79,7 +79,8 @@ class GrupoTest {
         assertTrue(grupo.invitaciones().isEmpty())
         assertEquals(Grupo.CODIGO_USADO, grupo.unirse(codigo, "otro", "otra-clave-larga", "A14", "wol").error())
         assertEquals(Grupo.CODIGO_INVALIDO, grupo.unirse("cualquiera", "otro", "otra-clave-larga", "A14", "wol").error())
-        assertTrue(novedades.lista().any { it.tipo == "miembro_nuevo" && it.texto == "Usó la invitación de moto edge." })
+        // m4: como pide el diseño, `invitacion_usada` y sólo para quienes administran.
+        assertTrue(novedades.lista().any { it.tipo == "invitacion_usada" && it.soloAdmin && it.texto == "Usó la invitación de moto edge." })
     }
 
     @Test fun lasInvitacionesVencen() {

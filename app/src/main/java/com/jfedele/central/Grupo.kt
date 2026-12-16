@@ -228,6 +228,7 @@ class Grupo(
     private fun guardar(e: Estado) {
         // Con el grupo ilegible no se escribe nada: pisaría el original (que quizás se pueda arreglar).
         if (ilegible) throw FalloGrupo(GRUPO_ILEGIBLE, DETALLE_GRUPO_ILEGIBLE)
+        val e = limpiar(e)
         g.grupo = JSONObject()
             .put("personas", JSONArray(e.personas.map { it.json() }))
             .put("dispositivos", JSONArray(e.dispositivos.map { it.json() }))
@@ -343,10 +344,11 @@ class Grupo(
         val p = Persona(UUID.randomUUID().toString(), c.nombre, u, h, c.admin, c.permisos, creada = ahora)
         val conCodigo = e.copy(codigos = e.codigos.map { if (it.id == c.id) it.copy(usado = ahora, usadoPor = p.id) else it })
         alta(conCodigo, p, limpiarModelo(modelo), app).also {
+            // Como pide el diseño (invitaciones.md): `invitacion_usada`, sólo para quienes administran (m4).
             val quien = c.creadoPor?.let { id -> e.personas.firstOrNull { it.id == id }?.nombre }
             novedades?.anotar(
-                "miembro_nuevo", "${p.nombre} se unió a la casa",
-                if (quien != null) "Usó la invitación de $quien." else "Usó una invitación.", miembro = p.id,
+                "invitacion_usada", "${p.nombre} se unió a la casa",
+                if (quien != null) "Usó la invitación de $quien." else "Usó una invitación.", soloAdmin = true, miembro = p.id,
             )
         }
     }
@@ -362,8 +364,9 @@ class Grupo(
                 "dispositivo_nuevo", "Entraste desde un dispositivo nuevo", "$m. Si no fuiste vos, cambiá tu contraseña y sacalo de tus dispositivos.",
                 nivel = Novedad.AVISO, para = p.id,
             )
-            if (!p.admin) novedades?.anotar(
-                "dispositivo_nuevo", "${p.nombre} entró desde un dispositivo nuevo", m, soloAdmin = true, miembro = p.id,
+            // A los administradores también si la persona administra (m4); ella ya tiene el suyo, arriba.
+            novedades?.anotar(
+                "dispositivo_nuevo", "${p.nombre} entró desde un dispositivo nuevo", m, soloAdmin = true, miembro = p.id, excepto = p.id,
             )
         }
     }
@@ -553,7 +556,8 @@ class Grupo(
         val n = nombre.trim().take(40)
         if (n.isEmpty()) throw FalloGrupo(DATOS_INVALIDOS, "falta el nombre de la persona que invitás")
         if (venceEnMs !in MIN_VIGENCIA..MAX_VIGENCIA) throw FalloGrupo(DATOS_INVALIDOS, "la invitación vence entre 1 hora y 7 días")
-        if (e.codigos.count { it.tipo == Codigo.INVITACION && it.usado == null } >= MAX_INVITACIONES) {
+        // Sólo las vigentes: una vencida se guarda una semana para contestar «venció», pero ya no cuenta (m8).
+        if (e.codigos.count { it.tipo == Codigo.INVITACION && it.usado == null && it.vence > reloj() } >= MAX_INVITACIONES) {
             throw FalloGrupo(DEMASIADAS_INVITACIONES, "hay $MAX_INVITACIONES invitaciones sin usar: revocá alguna")
         }
         val codigo = Contrasenas.nueva()
@@ -660,12 +664,16 @@ class Grupo(
         return c
     }
 
-    /** Borra los códigos vencidos y los usados hace más de un día (el usado se guarda un rato para contestar «ya se usó»). */
+    /**
+     * Borra los códigos usados hace más de un día y los vencidos hace más de una semana. Mientras tanto se guardan para
+     * contestar siempre lo mismo: «ya se usó» (410 `codigo_usado`) o «venció» (410 `codigo_vencido`), y no un 401 según
+     * si alguien creó otra invitación en el medio (m8). Se aplica cada vez que se guarda el grupo.
+     */
     private fun limpiar(e: Estado): Estado {
         val ahora = reloj()
         return e.copy(codigos = e.codigos.filter { c ->
             val usado = c.usado
-            if (usado != null) ahora - usado < DIA else c.vence > ahora
+            if (usado != null) ahora - usado < DIA else ahora - c.vence < 7 * DIA
         })
     }
 
