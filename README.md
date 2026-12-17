@@ -39,6 +39,16 @@ Umbral (afuera) ──Tailscale──► Central (celular viejo en casa) ──W
 
 Dejalo enchufado. Si tu celular tiene límite de carga (80 %), activalo: cuida la batería.
 
+### Seguridad de la batería
+
+Un celular enchufado las 24 horas, sobre todo al 100 % y con calor, gasta la batería más rápido y puede **hincharla**. Algunos celulares se apagan solos cuando lo detectan, y una batería hinchada puede llegar a incendiarse. Para reducir el riesgo:
+
+- **Limitá la carga al 80–85 %** si el celular lo permite (en Samsung, *Batería › Proteger batería*; en otras marcas suele llamarse «carga optimizada» o «límite de carga»). Es lo que más ayuda.
+- **Ubicala en un lugar ventilado**, fuera del sol, lejos de fuentes de calor y de cosas que se prendan fuego. No la dejes adentro de un cajón cerrado ni sobre telas.
+- **Usá el cargador original** o uno certificado.
+- **Revisala cada tanto:** si la tapa se levanta, la pantalla se despega o el celular se deforma, desenchufala y reemplazá la batería o el celular. No la sigas usando.
+- La Central **avisa a toda la casa** si se desenchufa, si le queda poca batería o si la batería pasa de 45 °C. El estado y la salud de la batería se ven en *Administrar la Central › Celular de la Central* y en el panel web.
+
 ## API (v1)
 
 Todo con `Authorization: Bearer <clave del dispositivo>` (la que la Central le dio a ese celular al unirse o entrar), según los permisos de su persona. Sólo atiende la red de casa y Tailscale (`100.64.0.0/10`); con 10 claves erróneas en un minuto, responde 429 hasta que pase el minuto. Puerto `47812`.

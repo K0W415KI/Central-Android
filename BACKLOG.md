@@ -34,6 +34,16 @@ Menores del informe de QA de Umbral 2.3 y la Central 1.7 (`docs/qa/informe-2.3-c
 - ✅ **m6.** «probá después de las 12:43 p. m..»: el texto desapareció con M1 (el panel ya no dice hasta cuándo está bloqueado un usuario).
 - ⬜ **Resolver un grupo ilegible (M4):** hoy la Central queda cerrada hasta que el texto vuelva a poder leerse y guarda una copia en `grupoIlegible`. Falta cómo salir desde la Central: intentar reparar la copia, o empezar de cero a propósito (con confirmación en la pantalla de la Central).
 
+## Batería de la Central
+Origen: comentario de René Rivera en LinkedIn (16/12/2026). Un celular enchufado 24/7 puede hinchar la batería antes de tiempo; algunos (Xiaomi nuevos) se apagan solos al detectarlo, y en el peor caso la batería puede incendiarse.
+
+Hoy la Central avisa si se desenchufa, si le queda poca batería o si pasa de 45 °C (`Novedades.bateria`), y lee la salud de la batería (`EXTRA_HEALTH`), pero sólo la muestra en el panel (`/api/v1/admin/central`).
+- ⬜ **Aviso por salud de la batería:** anotar una novedad grave cuando `EXTRA_HEALTH` pasa a `OVERHEAT`, `DEAD`, `OVER_VOLTAGE` o `UNSPECIFIED_FAILURE`, con el mismo silencio que la de temperatura.
+- ⬜ **Calor sostenido:** además del aviso inmediato a 45 °C, avisar si la batería pasa varias horas por encima de ~38 °C. El calor constante degrada la batería aunque nunca llegue al umbral.
+- ⬜ **Límite de carga:** si el celular no expone el límite de carga (80–85 %), recomendarlo en la primera puesta en marcha y mostrar en el panel si la batería pasa mucho tiempo al 100 %.
+- ⬜ **Plan B sin límite de carga:** documentar el uso de un enchufe inteligente que corte la carga al llegar a ~80 % y la vuelva a dar cerca del 40 % (conecta con la idea de enchufes Tuya).
+- ✅ **README:** sección «Seguridad de la batería» con ubicación, límite de carga y revisión periódica.
+
 ## Ideas
 ### ⬜ Luces y enchufes Tuya (control local)
 - **Qué:** prender y apagar desde Umbral luces y enchufes Tuya / Smart Life.
