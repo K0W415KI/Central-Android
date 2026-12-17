@@ -106,17 +106,20 @@ function avisar(texto, ok = false) {
 async function cargar() {
   try {
     // Sólo la configuración de la Central: encender y ver el estado de cada PC es tarea de WOL y del Monitor.
-    const [info, config, cuenta, act, cams, disp] = await Promise.all([
+    const [info, config, cuenta, act, cams, disp, g] = await Promise.all([
       api("GET", "/api/v1/admin/central"), api("GET", "/api/v1/admin/equipos"), api("GET", "/api/v1/admin/usuario"),
       api("GET", "/api/v1/admin/actualizacion"), api("GET", "/api/v1/admin/camaras"), api("GET", "/api/v1/admin/dispositivos"),
+      api("GET", "/api/v1/grupo"),
     ]);
     equipos = config.equipos;
     camaras = cams.camaras;
+    miembros = g.miembros || [];
     pintarInfo(info);
     pintarEquipos();
     pintarCamaras();
-    pintarDispositivos(disp.dispositivos);
     pintarCuenta(cuenta);
+    pintarPersonas(info);
+    pintarDispositivos(disp.dispositivos);
     pintarActualizacion(act);
   } catch (e) {
     if (e.estado !== 401 && e.estado !== 403) avisar(`No se pudo actualizar: ${e.message}`);
@@ -201,6 +204,8 @@ function pintarSalud(i) {
   const b = i.bateria || {};
   const problemas = [];
   if (i.grupoIlegible) problemas.push(["grave", "La Central no pudo leer las personas de la casa: nadie puede entrar, unirse ni vincularse hasta resolverlo. Guardó una copia de lo que había; no la reinstales ni borres sus datos."]);
+  const sinUso = i.administradoresSinUso || [];
+  if (sinUso.length) problemas.push(["", textoSinUso(sinUso, i.diasSinUso)]);
   if (s.desbloqueado === false) problemas.push(["grave", "El celular se reinició y nadie puso el PIN: la Central atiende en casa, pero Tailscale no arranca hasta desbloquearlo."]);
   if (s.tailscale === false) problemas.push(["grave", "Tailscale no está conectado: desde afuera no se llega a la Central."]);
   if (s.wifi === false) problemas.push(["grave", "El celular no está en el Wi-Fi de casa: no puede encender las PC."]);
@@ -340,7 +345,220 @@ async function quitarCamara(c) {
   catch (e) { avisar(`No se pudo quitar: ${e.message}`); }
 }
 
+// ---------- Personas ----------
+
+let miembros = [];
+let personaPanel = null;   // la persona de esta sesión del panel (null con el código de la Central o la cuenta vieja)
+
+const cuantosAdmin = () => miembros.filter((m) => m.admin).length;
+const ultimoUso = (m) => Math.max(0, ...(m.dispositivos || []).map((d) => d.ultimo || 0));
+const cuando = (ms) => (ms ? fecha(ms) : "nunca");
+
+/** «Juan (sin dispositivos), Ana (sin uso desde 01/12/26 10:00)». */
+function textoSinUso(lista, dias) {
+  const quienes = lista.map((a) => a.motivo === "sin_dispositivos" ? `${a.nombre} (sin dispositivos)` : `${a.nombre} (sin uso desde ${cuando(a.ultimo)})`).join(", ");
+  return `Hay administradores sin dispositivos o sin uso hace más de ${dias || 7} días: ${quienes}. Si es un registro viejo, nombrá a quien corresponde en «Personas» y sacalo.`;
+}
+
+/** Lo que puede ver y usar, en palabras (con los nombres de los equipos y las cámaras). */
+function resumenPermisos(m) {
+  if (m.admin) return "Ve y usa todo (administra).";
+  const p = m.permisos || {};
+  const nombres = (ids, lista) => ids.map((id) => lista.find((x) => x.id === id)?.nombre || id).join(", ");
+  const partes = [];
+  partes.push(p.equipos === "todos" ? "todos los equipos" : p.equipos?.length ? `equipos: ${nombres(p.equipos, equipos)}` : "ningún equipo");
+  partes.push(p.camaras === "todas" ? "todas las cámaras" : p.camaras?.length ? `cámaras: ${nombres(p.camaras, camaras)}` : "ninguna cámara");
+  partes.push(p.monitor ? "ve el Monitor" : "sin Monitor");
+  partes.push(p.presencia ? "ve quién está en casa" : "no ve quién está en casa");
+  return partes.join(" · ").replace(/^./, (c) => c.toUpperCase()) + ".";
+}
+
+/** Los dispositivos de una persona: modelo, vinculado y último uso (o «Sin dispositivos», en ámbar). */
+function listaDispositivos(m) {
+  const ul = el("ul", "disp");
+  const lista = [...(m.dispositivos || [])].sort((a, b) => (b.ultimo || 0) - (a.ultimo || 0));
+  if (!lista.length) ul.append(el("li", "ninguno", "Sin dispositivos"));
+  for (const d of lista) {
+    const li = el("li");
+    li.append(el("div", null, d.modelo || "Dispositivo"));
+    li.append(el("small", null, `Vinculado ${cuando(d.creado)} · último uso ${cuando(d.ultimo)}`));
+    ul.append(li);
+  }
+  return ul;
+}
+
+/** Ficha de una persona: nombre, etiquetas (rol, vos, sin dispositivos), usuario, permisos y dispositivos. */
+function ficha(m, conPermisos = true) {
+  const f = el("div", "ficha-persona");
+  const cabeza = el("div", "cabeza");
+  cabeza.append(el("h3", null, m.nombre));
+  cabeza.append(el("span", m.admin ? "etiqueta admin" : "etiqueta", m.admin ? "Administra" : "Miembro"));
+  if (m.id === personaPanel) cabeza.append(el("span", "etiqueta vos", "Vos (esta sesión)"));
+  if (!(m.dispositivos || []).length) cabeza.append(el("span", "etiqueta alerta", "Sin dispositivos"));
+  f.append(cabeza);
+  f.append(el("div", "detalle", m.usuario ? `Usuario: ${m.usuario}` : "Sin usuario todavía"));
+  if (conPermisos) f.append(el("div", "detalle", resumenPermisos(m)));
+  f.append(listaDispositivos(m));
+  return f;
+}
+
+function pintarPersonas(info) {
+  const lista = $("personas");
+  lista.replaceChildren();
+  $("sin-personas").hidden = miembros.length > 0;
+  const sinUso = info.administradoresSinUso || [];
+  $("aviso-admins").hidden = !sinUso.length;
+  $("aviso-admins").textContent = sinUso.length ? textoSinUso(sinUso, info.diasSinUso) : "";
+  const admins = cuantosAdmin();
+  const orden = [...miembros].sort((a, b) => (b.admin - a.admin) || (ultimoUso(b) - ultimoUso(a)));
+  for (const m of orden) {
+    const t = el("article", "tarjeta persona");
+    t.append(ficha(m));
+    const botones = el("div", "botones");
+    const unicoAdmin = m.admin && admins === 1;
+    const rol = el("button", m.admin ? "secundario" : "primario", m.admin ? "Quitar administrador" : "Nombrar administrador");
+    if (unicoAdmin) { rol.disabled = true; rol.title = "Es la única persona que administra: nombrá a otra antes."; }
+    rol.addEventListener("click", () => cambiarRol(m, !m.admin));
+    const sacar = el("button", "peligro", "Sacar de la casa");
+    if (m.admin && admins === 1 && miembros.length > 1) { sacar.disabled = true; sacar.title = "Es la única persona que administra: nombrá a otra antes."; }
+    sacar.addEventListener("click", () => sacarPersona(m));
+    botones.append(rol, sacar);
+    if (unicoAdmin) t.append(el("small", "suave", "Es la única persona que administra: para quitarle el rol o sacarla, nombrá a otra antes."));
+    t.append(botones);
+    lista.append(t);
+  }
+}
+
+/**
+ * Confirmación con la ficha de la persona (nombre, modelo y último uso de cada dispositivo): así no se elige a otra por
+ * error. `acciones`: [{texto, clase, hacer}]; `hacer` devuelve true si salió bien (cierra el diálogo).
+ */
+function confirmarPersona({ titulo, persona, textos = [], advertencias = [], acciones }) {
+  const d = $("dialogo-persona");
+  $("pe-titulo").textContent = titulo;
+  const f = $("pe-ficha");
+  f.replaceChildren(ficha(persona, false));
+  const t = $("pe-textos");
+  t.replaceChildren();
+  for (const a of advertencias) t.append(el("p", "advertencia", a));
+  for (const x of textos) t.append(el("p", null, x));
+  const err = $("error-persona");
+  err.hidden = true;
+  const b = $("pe-botones");
+  b.replaceChildren();
+  const cancelar = el("button", "texto", "Cancelar");
+  cancelar.type = "button";
+  cancelar.addEventListener("click", () => d.close());
+  b.append(cancelar);
+  for (const a of acciones) {
+    const boton = el("button", a.clase || "primario", a.texto);
+    boton.type = "button";
+    boton.addEventListener("click", async () => {
+      for (const x of b.querySelectorAll("button")) x.disabled = true;
+      try {
+        if (await a.hacer()) d.close();
+      } catch (e) {
+        err.textContent = e.datos?.error === "ultimo_admin" ? "La casa necesita al menos un administrador: nombrá a otra persona antes." : e.message;
+        err.hidden = false;
+      } finally {
+        for (const x of b.querySelectorAll("button")) x.disabled = false;
+      }
+    });
+    b.append(boton);
+  }
+  d.showModal();
+}
+
+function cambiarRol(m, admin) {
+  const propio = m.id === personaPanel && !admin;
+  confirmarPersona({
+    titulo: admin ? `¿Nombrar a ${m.nombre} administrador?` : `¿Quitarle el rol de administrador a ${m.nombre}?`,
+    persona: m,
+    advertencias: propio ? ["Sos vos: al quitarte el rol, este panel se cierra (el panel es sólo para quienes administran)."] : [],
+    textos: [admin ? "Va a poder invitar, sacar gente y cambiar la Central desde Umbral y desde este panel." : "Deja de poder invitar y administrar. Sigue en la casa con sus permisos."],
+    acciones: [{
+      texto: admin ? `Nombrar a ${m.nombre}` : "Quitarle el rol",
+      clase: admin ? "primario" : "peligro",
+      hacer: async () => {
+        await pedir("PUT", `/api/v1/grupo/${encodeURIComponent(m.id)}`, { admin }, true);
+        if (propio) { $("dialogo-persona").close(); salir("Ya no administrás la casa: el panel se cerró."); return false; }
+        avisar(admin ? `${m.nombre} ahora administra la casa.` : `${m.nombre} ya no administra la casa.`, true);
+        cargar();
+        return true;
+      },
+    }],
+  });
+}
+
+function sacarPersona(m, extra = []) {
+  const propio = m.id === personaPanel;
+  confirmarPersona({
+    titulo: `¿Sacar a ${m.nombre} de la casa?`,
+    persona: m,
+    advertencias: [
+      ...extra,
+      ...(m.admin ? [`${m.nombre} administra la casa: deja de hacerlo al salir.`] : []),
+      ...(propio ? ["Sos vos: este panel se cierra."] : []),
+    ],
+    textos: ["Todos sus dispositivos dejan de entrar. Para volver va a necesitar una invitación nueva.",
+      "Acordate de dejar de compartirle la Central en Tailscale si corresponde."],
+    acciones: [{
+      texto: `Sacar a ${m.nombre}`, clase: "peligro",
+      hacer: async () => {
+        await pedir("DELETE", `/api/v1/grupo/${encodeURIComponent(m.id)}`, undefined, true);
+        if (propio) { $("dialogo-persona").close(); salir("Saliste de la casa: el panel se cerró."); return false; }
+        avisar(`${m.nombre} ya no es parte de la casa.`, true);
+        cargar();
+        return true;
+      },
+    }],
+  });
+}
+
 // ---------- Dispositivos vinculados ----------
+
+/**
+ * Revocar con la ficha de la persona. Si es su último dispositivo lo dice y ofrece sacarla de la casa; si además
+ * administra, lo advierte (sin dispositivos sigue administrando y cuenta como administradora).
+ */
+function revocarDispositivo(d) {
+  const m = miembros.find((x) => x.id === d.persona) ||
+    { id: d.persona, nombre: d.nombre, admin: d.admin, usuario: null, dispositivos: [d] };
+  const advertencias = [];
+  const textos = [];
+  const acciones = [];
+  const revocar = async () => {
+    const r = await pedir("DELETE", `/api/v1/admin/dispositivos/${encodeURIComponent(d.id)}`, undefined, true);
+    avisar(r.personaSacada ? `Se revocó ${d.modelo} y ${m.nombre} salió de la casa.`
+      : r.sinDispositivos ? `Se revocó ${d.modelo}. ${m.nombre} se quedó sin dispositivos.` : `Se revocó ${d.modelo}.`, !r.sinDispositivos || r.personaSacada);
+    cargar();
+    return true;
+  };
+  const admins = cuantosAdmin();
+  if (d.unico && !d.tieneUsuario) {
+    // Sin usuario no podría volver a entrar: la Central la saca de la casa junto con su último dispositivo.
+    advertencias.push(`Es el único dispositivo de ${m.nombre} y no tiene usuario: al revocarlo, ${m.nombre} sale de la casa.`);
+    if (d.admin) advertencias.push(admins === 1 && miembros.length > 1
+      ? `${m.nombre} es la única persona que administra: nombrá a otra antes.`
+      : `${m.nombre} administra la casa: deja de hacerlo.`);
+    acciones.push({ texto: `Revocar y sacar a ${m.nombre}`, clase: "peligro", hacer: revocar });
+  } else if (d.unico) {
+    advertencias.push(`${m.nombre} se queda sin dispositivos.`);
+    if (d.admin) advertencias.push(`${m.nombre} administra la casa: sin dispositivos sigue administrando, y cuenta como administradora aunque nadie la use. Si es un registro viejo, sacala de la casa (si es la única que administra, nombrá a otra persona antes).`);
+    textos.push("Con su usuario puede volver a sumar un dispositivo. Si ya no usa la casa, sacala.");
+    acciones.push({ texto: "Revocar sólo el dispositivo", clase: "secundario", hacer: revocar });
+    acciones.push({ texto: `Sacar a ${m.nombre} de la casa`, clase: "peligro", hacer: async () => {
+      await pedir("DELETE", `/api/v1/grupo/${encodeURIComponent(m.id)}`, undefined, true);
+      avisar(`${m.nombre} ya no es parte de la casa.`, true);
+      cargar();
+      return true;
+    } });
+  } else {
+    textos.push("Ese dispositivo deja de entrar; con su usuario puede volver a sumarlo.");
+    acciones.push({ texto: "Revocar", clase: "peligro", hacer: revocar });
+  }
+  confirmarPersona({ titulo: `¿Revocar ${d.modelo} de ${m.nombre}?`, persona: m, advertencias, textos, acciones });
+}
 
 function pintarDispositivos(lista) {
   const ul = $("dispositivos");
@@ -349,14 +567,10 @@ function pintarDispositivos(lista) {
   for (const d of lista) {
     const li = el("li");
     const que = el("div", "que");
-    que.append(el("div", null, `${d.nombre} · ${d.modelo}`));
-    que.append(el("small", null, `Vinculado ${fecha(d.creado)} · último uso ${fecha(d.ultimo)}`));
+    que.append(el("div", null, `${d.nombre} · ${d.modelo}${d.admin ? " · administra" : ""}`));
+    que.append(el("small", null, `Vinculado ${cuando(d.creado)} · último uso ${cuando(d.ultimo)}${d.unico ? " · su único dispositivo" : ""}`));
     const b = el("button", "peligro", "Revocar");
-    b.addEventListener("click", async () => {
-      if (!confirm(`¿Sacar ${d.modelo} de ${d.nombre}? Ese dispositivo deja de entrar; con su usuario puede volver a sumarlo.`)) return;
-      try { await api("DELETE", `/api/v1/admin/dispositivos/${encodeURIComponent(d.id)}`); avisar("Revocado.", true); cargar(); }
-      catch (e) { avisar(`No se pudo revocar: ${e.message}`); }
-    });
+    b.addEventListener("click", () => revocarDispositivo(d));
     li.append(que, b);
     ul.append(li);
   }
@@ -401,6 +615,7 @@ let usuarioActual = null;
 
 function pintarCuenta(c) {
   usuarioActual = c.usuario;
+  personaPanel = c.persona || null;
   const como = c.rol === "ADMIN" ? "con el código de la Central" : token() && localStorage.getItem(TOKEN) ? "recordada en este equipo" : "en esta pestaña";
   const quien = c.nombre ? `${c.nombre} (${c.usuario})` : c.usuario;
   $("cuenta-texto").textContent = c.usuario

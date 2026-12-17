@@ -89,6 +89,16 @@
         <p id="sin-camaras" class="suave" hidden>Todavía no hay cámaras.</p>
       </section>
 
+      <section aria-labelledby="t-personas">
+        <div class="titulo-seccion">
+          <h2 id="t-personas">Personas</h2>
+        </div>
+        <p class="suave">Quiénes forman parte de la casa, con su rol, sus permisos y sus dispositivos. Un celular que se volvió a vincular puede aparecer dos veces: fijate el modelo y el último uso antes de elegir.</p>
+        <p id="aviso-admins" class="aviso" role="status" hidden></p>
+        <div id="personas" class="lista"></div>
+        <p id="sin-personas" class="suave" hidden>Todavía no hay nadie en la casa.</p>
+      </section>
+
       <div class="columnas">
         <section aria-labelledby="t-central" class="tarjeta">
           <h2 id="t-central">Este celular</h2>
@@ -98,7 +108,7 @@
 
         <section aria-labelledby="t-celulares" class="tarjeta">
           <h2 id="t-celulares">Celulares vinculados</h2>
-          <p class="suave">El primer celular se une solo con Tailscale; los demás, con una invitación desde Umbral. Desde acá podés revocar cualquiera.</p>
+          <p class="suave">El primer celular se une solo con Tailscale; los demás, con una invitación desde Umbral. Desde acá podés revocar cualquiera; si es el último de una persona, te lo avisa.</p>
           <ul id="dispositivos" class="dispositivos"></ul>
         </section>
       </div>
@@ -212,6 +222,18 @@
         <button type="button" id="cancelar-restablecer" class="texto">Cancelar</button>
         <button type="submit" class="primario">Restablecer</button>
       </div>
+    </form>
+  </dialog>
+
+  <!-- Confirmación de lo que se hace con una persona (rol, sacarla, revocar su dispositivo): siempre con su ficha -->
+  <dialog id="dialogo-persona">
+    <form id="form-persona" method="dialog">
+      <h2 id="pe-titulo"></h2>
+      <p class="suave">Revisá que sea la persona correcta:</p>
+      <div id="pe-ficha" class="ficha"></div>
+      <div id="pe-textos"></div>
+      <p id="error-persona" class="error" role="alert" hidden></p>
+      <div id="pe-botones" class="botones fin"></div>
     </form>
   </dialog>
 

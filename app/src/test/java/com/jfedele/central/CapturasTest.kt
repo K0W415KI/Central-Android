@@ -54,6 +54,44 @@ class CapturasTest {
         CentralPantalla(EstadoCentral(activa = false), listOf("192.168.0.30"), 47812, false, emptyList())
     }
 
+    // ---- Issue #10: elegir quién administra (con el grupo migrado desde la 1.6 del caso real) ----
+
+    private val zona = java.util.TimeZone.getDefault()
+    @org.junit.Before fun zonaDeCasa() = java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Argentina/Buenos_Aires"))
+    @org.junit.After fun zonaOriginal() = java.util.TimeZone.setDefault(zona)
+
+    private fun hora(dia: Int, h: Int, m: Int) = java.time.ZonedDateTime.of(2026, 12, dia, h, m, 0, 0,
+        java.time.ZoneId.of("America/Argentina/Buenos_Aires")).toInstant().toEpochMilli()
+    private val ahora get() = hora(17, 10, 0)
+
+    private fun fichas(): List<FichaPersona> {
+        fun d(id: String, persona: String, modelo: String, creado: Long, ultimo: Long) =
+            Dispositivo(id, persona, modelo, "wol", "h-$id", creado = creado, ultimo = ultimo)
+        val moto = "motorola edge 60 fusion"
+        return listOf(
+            FichaPersona(Persona("nuevo", moto), listOf(d("d2", "nuevo", moto, hora(15, 9, 6), hora(17, 9, 55)))),
+            FichaPersona(Persona("tcl", "Mamá", usuario = "mama"), listOf(d("d3", "tcl", "TCL 40 SE", hora(15, 12, 0), hora(17, 8, 0)))),
+            FichaPersona(Persona("viejo", moto, usuario = "juan", admin = true), listOf(d("d1", "viejo", moto, hora(14, 22, 31), hora(14, 22, 40)))),
+        )
+    }
+
+    @Test fun elegirQuienAdministra() = captura("5_elegir_quien_administra", true) {
+        DialogoAdministra(fichas(), ahora, onCambiar = { _, _ -> }, onCerrar = {})
+    }
+
+    @Test fun confirmarAdministrador() = captura("6_confirmar_administrador", true) {
+        DialogoAdministra(fichas(), ahora, confirmandoInicial = fichas().first() to true, onCambiar = { _, _ -> }, onCerrar = {})
+    }
+
+    @Test fun avisoAdministradores() = captura("7_aviso_administradores", true) {
+        val viejo = fichas().last().persona
+        CentralPantalla(
+            EstadoCentral(activa = true, ultimo = "Último pedido: 09:55, por Tailscale"), ips, 47812, true, equipos,
+            avisoAdministracion = avisoAdministradores(listOf(AdministradorSinUso(viejo, AdministradorSinUso.SIN_DISPOSITIVOS, 0L))),
+            hayPersonas = true,
+        )
+    }
+
     @Test fun vincular() = captura("4_vincular", true) {
         DialogoQr("Vincular un celular", Vinculo.enlace("moto g7", ips, 47812, "x".repeat(43)), "En Wake on LAN tocá el ícono de QR y escaneá este código.", onCambiarClave = {}, onCerrar = {})
     }

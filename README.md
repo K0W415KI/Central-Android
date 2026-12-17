@@ -67,6 +67,13 @@ Desde cualquier navegador de la casa (`http://<ip de casa>:47812`) o con Tailsca
 - Los inicios de sesión fallidos cuentan para el bloqueo de 10 por minuto por dirección y para el bloqueo del usuario (5 fallos: 15 minutos, cada vez el doble).
 - Cambiarla desde el panel cambia la de Umbral, pide la actual y cierra las sesiones del panel de esa persona. Sacar a una persona o quitarle la administración cierra su panel enseguida.
 - **Si el último administrador olvida la contraseña:** con el QR de la Central se restablece sin la actual (`POST /api/v1/admin/usuario` con la clave de administración).
+- **Personas (1.7.2):** nombre, rol, permisos y dispositivos (modelo, vinculado, último uso) de cada persona; nombrar o quitar administradores y sacar personas. Cada acción se confirma con la ficha de la persona (nombre, modelo y último uso), y no se puede dejar la casa sin administradores. Revocar el último dispositivo de alguien lo avisa y ofrece sacarla; si administra, lo advierte.
+- **Aviso de administradores sin uso (1.7.2):** el panel y `/api/v1/admin/central` (`administradoresSinUso`) muestran a quienes administran sin dispositivos o sin usar ninguno hace más de 7 días.
+
+**Si el rol quedó en un registro viejo** (casas que vienen de la 1.6 donde un celular se volvió a vincular: el mismo modelo aparece dos veces y el que se usa no administra): en el panel, sección *Personas*, nombrá al registro con el último uso reciente y después sacá al viejo. Si nadie puede entrar al panel, en la pantalla de la Central tocá **Elegir quién administra** (vale como la clave del QR: hace falta tener el celular de la Central en la mano).
+
+| ![](screenshots/8_panel_personas.png) | ![](screenshots/5_elegir_quien_administra.png) |
+|---|---|
 
 Con una sesión del panel o la clave del QR (los celulares vinculados reciben 403 en estas rutas):
 

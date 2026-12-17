@@ -104,8 +104,8 @@ class CentralService : Service() {
             override suspend fun buscarActualizacion(): JSONObject { Actualizador.buscar(ctx); return actualizacion() }
             override fun instalarActualizacion() = Actualizador.actualizar(ctx)
             override fun actualizarSola(si: Boolean) { almacen.actualizarSola = si }
-            override val novedades = Novedades(almacen)
-            override val grupo = Grupo(almacen, novedades = novedades)
+            override val novedades = Casa.novedades(ctx)
+            override val grupo = Casa.grupo(ctx)
             override fun datosCentral(): JSONObject = JSONObject()
                 .put("nombre", Build.MODEL ?: "Central")
                 .put("hosts", JSONArray(Red.direcciones()))

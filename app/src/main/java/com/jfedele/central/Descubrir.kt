@@ -246,7 +246,7 @@ object Descubrimiento {
         unico ?: run {
             val ctx = context.applicationContext
             val almacen = AlmacenCamaras(ctx)
-            val novedades = Novedades(Almacen(ctx))
+            val novedades = Casa.novedades(ctx)
             Buscador(almacen, { almacen.camaras }, { buscar(ctx) }, alNueva = { c ->
                 val que = listOf(c.fabricante, c.modelo).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Una cámara" }
                 novedades.anotar(
