@@ -86,7 +86,10 @@ class CasaDePrueba(
 
     val datos: Datos = object : Datos {
         override var equipos: List<Equipo> = equipos
-        override fun info() = JSONObject().put("nombre", "Central de prueba")
+        // Lo mismo que lee el panel web de la Central real (así se lo puede manejar con un navegador).
+        override fun info() = JSONObject().put("nombre", "Central de prueba").put("android", "14").put("version", "prueba")
+            .put("puerto", puertoAnunciado ?: 47812).put("direcciones", JSONArray(direcciones)).put("activaDesde", reloj.ahora)
+            .put("accesos", JSONArray())
         override fun enlaceCelulares() = "wolcentral://vincular?v=1&n=Central&h=100.64.0.10&p=47812&k=$claveQr"
         override fun cambiarClaveCelulares() = enlaceCelulares()
         override fun qrPng(texto: String) = byteArrayOf(1, 2, 3)

@@ -112,3 +112,22 @@ dialog {
 }
 dialog::backdrop { background: rgb(0 0 0 / .6); }
 dialog h2 { font-size: 1.3rem; }
+
+/* Personas */
+.persona { display: grid; gap: .6rem; }
+.ficha-persona { display: grid; gap: .35rem; }
+.ficha-persona .cabeza { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.ficha-persona h3 { margin: 0; font-size: 1.1rem; }
+.ficha-persona .detalle { color: var(--suave); font-size: .9rem; }
+.persona .botones { justify-content: flex-start; }
+.etiqueta { font-size: .8rem; font-weight: 700; border-radius: 999px; padding: .1rem .6rem; background: var(--superficie-alta); color: var(--suave); }
+.etiqueta.admin { background: color-mix(in srgb, var(--primario) 20%, transparent); color: var(--primario); }
+.etiqueta.vos { background: var(--ok-fondo); color: var(--ok); }
+.etiqueta.alerta { background: var(--alerta-fondo); color: var(--alerta); }
+.disp { list-style: none; margin: 0; padding: 0; display: grid; gap: .3rem; }
+.disp li { padding: .45rem .7rem; border-radius: 12px; background: var(--superficie-alta); overflow-wrap: anywhere; }
+.disp li small { color: var(--suave); }
+.disp li.ninguno { background: var(--alerta-fondo); font-weight: 600; }
+.ficha { display: grid; gap: .4rem; padding: .8rem; border-radius: 16px; background: var(--superficie-alta); margin-bottom: .75rem; }
+.ficha .disp li { background: var(--superficie); }
+.advertencia { background: var(--error-fondo); border-radius: 12px; padding: .6rem .8rem; font-weight: 600; }

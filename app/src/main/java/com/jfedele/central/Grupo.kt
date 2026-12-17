@@ -157,6 +157,27 @@ data class Acceso(val persona: Persona, val dispositivo: Dispositivo, val comple
 /** Un dispositivo nuevo y sus dos claves (la única vez que se ven en claro). */
 data class Alta(val persona: Persona, val dispositivo: Dispositivo, val clave: String, val claveAvisos: String)
 
+/**
+ * Qué pasó al sacar un dispositivo: de quién era, si esa persona se quedó sin dispositivos y si se fue de la casa
+ * (las personas sin usuario se van con su último dispositivo: no podrían volver a entrar).
+ */
+data class Revocado(val persona: Persona?, val sinDispositivos: Boolean, val personaSacada: Boolean)
+
+/**
+ * Una persona que administra pero que nadie parece estar usando: [SIN_DISPOSITIVOS] o [SIN_USO] (ninguno de sus
+ * dispositivos se usó en [Grupo.DIAS_SIN_USO] días). Suele ser un registro viejo (por ejemplo, un celular que se volvió a
+ * vincular en la 1.6): sigue administrando y cuenta para «el último administrador».
+ */
+data class AdministradorSinUso(val persona: Persona, val motivo: String, val ultimo: Long) {
+    fun json(): JSONObject = JSONObject().put("id", persona.id).put("nombre", persona.nombre)
+        .put("usuario", persona.usuario ?: JSONObject.NULL).put("motivo", motivo).put("ultimo", ultimo)
+
+    companion object {
+        const val SIN_DISPOSITIVOS = "sin_dispositivos"
+        const val SIN_USO = "sin_uso"
+    }
+}
+
 /** Por qué no se pudo: [codigo] es el error de la API (`usuario_ocupado`, `invitacion_vencida`…). */
 class FalloGrupo(val codigo: String, detalle: String, val hasta: Long? = null) : Exception(detalle)
 
@@ -500,9 +521,15 @@ class Grupo(
 
     // ---------------------------------------------------------------- administración
 
-    /** Cambia nombre, rol y/o permisos. Falla con [ULTIMO_ADMIN] si dejaría la casa sin administradores. */
+    /**
+     * Cambia nombre, rol y/o permisos. Falla con [ULTIMO_ADMIN] si dejaría la casa sin administradores. Un cambio de
+     * rol queda en las novedades de los administradores; [origen] dice desde dónde se hizo (por ejemplo, «Desde la
+     * pantalla de la Central.»).
+     */
     @Synchronized
-    fun cambiar(id: String, nombre: String? = null, admin: Boolean? = null, permisos: Permisos? = null): Result<Persona> = runCatching {
+    fun cambiar(
+        id: String, nombre: String? = null, admin: Boolean? = null, permisos: Permisos? = null, origen: String? = null,
+    ): Result<Persona> = runCatching {
         val e = leer()
         val p = e.personas.firstOrNull { it.id == id } ?: throw FalloGrupo(DESCONOCIDO, "no está en la casa")
         if (admin == false && p.admin && e.personas.count { it.admin } == 1) throw FalloGrupo(ULTIMO_ADMIN, DETALLE_ULTIMO_ADMIN)
@@ -510,7 +537,33 @@ class Grupo(
         if (nombre != null && n.isNullOrEmpty()) throw FalloGrupo(DATOS_INVALIDOS, "el nombre no puede quedar vacío")
         val nueva = p.copy(nombre = n ?: p.nombre, admin = admin ?: p.admin, permisos = permisos ?: p.permisos)
         guardar(e.copy(personas = e.personas.map { if (it.id == id) nueva else it }))
+        if (nueva.admin != p.admin) {
+            novedades?.anotar(
+                "rol_cambiado",
+                if (nueva.admin) "${nueva.nombre} ahora administra la casa" else "${nueva.nombre} ya no administra la casa",
+                origen.orEmpty(), soloAdmin = true, miembro = id,
+            )
+        }
         nueva
+    }
+
+    /**
+     * Administradores sin dispositivos o sin uso hace más de [DIAS_SIN_USO] días (ver [AdministradorSinUso]), del que
+     * hace más tiempo que no se usa al más reciente.
+     */
+    @Synchronized
+    fun administradoresSinUso(): List<AdministradorSinUso> {
+        val e = leer()
+        val ahora = reloj()
+        return e.personas.filter { it.admin }.mapNotNull { p ->
+            val suyos = e.dispositivos.filter { it.persona == p.id }
+            val ultimo = suyos.maxOfOrNull { it.ultimo } ?: 0L
+            when {
+                suyos.isEmpty() -> AdministradorSinUso(p, AdministradorSinUso.SIN_DISPOSITIVOS, 0L)
+                ahora - ultimo > DIAS_SIN_USO * DIA -> AdministradorSinUso(p, AdministradorSinUso.SIN_USO, ultimo)
+                else -> null
+            }
+        }.sortedBy { it.ultimo }
     }
 
     /**
@@ -531,18 +584,23 @@ class Grupo(
 
     /**
      * Saca un dispositivo: su clave deja de valer. Si era el último de una persona sin usuario (que no podría volver a
-     * entrar), se va la persona entera, con las mismas reglas que [sacar].
+     * entrar), se va la persona entera, con las mismas reglas que [sacar]. Si era el último de una persona con usuario,
+     * la persona queda sin dispositivos (y, si administraba, sigue administrando): [Revocado.sinDispositivos] lo dice
+     * para que quien revoca decida si también la saca.
      */
     @Synchronized
-    fun sacarDispositivo(id: String, dePersona: String? = null): Result<Unit> = runCatching {
+    fun sacarDispositivo(id: String, dePersona: String? = null): Result<Revocado> = runCatching {
         val e = leer()
         val d = e.dispositivos.firstOrNull { it.id == id && (dePersona == null || it.persona == dePersona) }
             ?: throw FalloGrupo(DESCONOCIDO, "dispositivo desconocido")
         val p = e.personas.firstOrNull { it.id == d.persona }
-        if (p != null && p.usuario == null && e.dispositivos.count { it.persona == p.id } == 1) {
+        val ultimo = e.dispositivos.count { it.persona == d.persona } == 1
+        if (p != null && p.usuario == null && ultimo) {
             sacar(p.id).getOrThrow()
+            Revocado(p, sinDispositivos = true, personaSacada = true)
         } else {
             guardar(e.copy(dispositivos = e.dispositivos.filterNot { it.id == id }))
+            Revocado(p, sinDispositivos = ultimo, personaSacada = false)
         }
     }
 
@@ -702,6 +760,8 @@ class Grupo(
         const val FALLOS_BLOQUEO = 5
         const val BLOQUEO_INICIAL = 15 * 60_000L
         const val BLOQUEO_MAXIMO = DIA
+        /** Un administrador sin usar ninguno de sus dispositivos en estos días aparece en [administradoresSinUso]. */
+        const val DIAS_SIN_USO = 7
 
         private val USUARIO = Regex("^[a-z0-9._-]{3,32}$")
     }

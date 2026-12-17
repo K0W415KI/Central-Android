@@ -49,7 +49,9 @@ interface Datos {
  *  - `GET  /api/v1/equipos/{id}`             lo mismo para uno, más `estado` del Monitor (o `problema`).
  *  - `POST /api/v1/equipos/{id}/encender`    manda el magic packet por el Wi-Fi de casa.
  * Sólo para administrar (clave de administración del QR, sesión del panel o persona administradora):
- *  - `GET    /api/v1/admin/central`          estado del celular: direcciones, batería, accesos.
+ *  - `GET    /api/v1/admin/central`          estado del celular: direcciones, batería, accesos, y
+ *                                            `administradoresSinUso` (sin dispositivos o sin uso hace más de
+ *                                            `diasSinUso` días; ver [Grupo.administradoresSinUso]).
  *  - `GET    /api/v1/admin/equipos`          equipos con su configuración (sin la clave del Monitor).
  *  - `POST   /api/v1/admin/equipos`          alta: `{nombre, mac, ip?, puerto?}` o `{enlace: "wolmon://…"}`.
  *  - `PUT    /api/v1/admin/equipos/{id}`     cambios: `{nombre, mac, ip?, puerto?}`.
@@ -64,8 +66,9 @@ interface Datos {
  *  - `PUT    /api/v1/admin/actualizacion`    `{automatica: true|false}`.
  *  - `POST   /api/v1/admin/actualizacion/buscar`    consulta GitHub ahora.
  *  - `POST   /api/v1/admin/actualizacion/instalar`  baja, verifica la firma e instala (202; se reinicia sola).
- *  - `GET    /api/v1/admin/dispositivos`     dispositivos de todas las personas (sin sus claves).
- *  - `DELETE /api/v1/admin/dispositivos/{id}` saca uno: sus claves dejan de valer.
+ *  - `GET    /api/v1/admin/dispositivos`     dispositivos de todas las personas (sin sus claves), con `admin`,
+ *                                            `tieneUsuario` y `unico` (es el único de su persona) para avisar antes.
+ *  - `DELETE /api/v1/admin/dispositivos/{id}` saca uno: sus claves dejan de valer. Contesta con [revocado].
  * Grupo de la casa (personas con sus dispositivos; también la administración). Ver [grupo]:
  *  - `GET    /api/v1/grupo`                  `{yo, administro, permisos, tieneUsuario, miembros: [...]}`.
  *  - `PUT    /api/v1/grupo/yo`               `{nombre}`: cada persona cambia su propio nombre.
@@ -189,7 +192,7 @@ class Api(
                     val nombre = if (o.has("nombre")) o.optString("nombre") else null
                     val admin = if (o.has("admin")) o.optBoolean("admin") else null
                     val permisos = if (o.has("permisos")) Permisos.desde(o.optJSONObject("permisos") ?: return invalido("«permisos» no es un objeto")) else null
-                    g.cambiar(seg[0], nombre, admin, permisos).fold({ Respuesta(200, publica(it, p, g.dispositivos())) }, ::fallo)
+                    g.cambiar(seg[0], nombre, admin, permisos, origen(p)).fold({ Respuesta(200, publica(it, p, g.dispositivos())) }, ::fallo)
                 }
                 "DELETE" -> g.sacar(seg[0]).fold({ Respuesta(200, JSONObject().put("revocado", true)) }, ::fallo)
                 else -> Respuesta.error(405, "metodo")
@@ -202,7 +205,7 @@ class Api(
                 )
             seg.size == 3 && seg[1] == "dispositivos" ->
                 if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
-                else g.sacarDispositivo(seg[2], dePersona = seg[0]).fold({ Respuesta(200, JSONObject().put("revocado", true)) }, ::fallo)
+                else g.sacarDispositivo(seg[2], dePersona = seg[0]).fold(::revocado, ::fallo)
             else -> Respuesta.error(404, "no_existe")
         }
     }
@@ -240,7 +243,7 @@ class Api(
             }
             seg.size == 2 && seg[0] == "dispositivos" ->
                 if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
-                else g.sacarDispositivo(seg[1], dePersona = yo.id).fold({ Respuesta(200, JSONObject().put("revocado", true)) }, ::fallo)
+                else g.sacarDispositivo(seg[1], dePersona = yo.id).fold(::revocado, ::fallo)
             seg == listOf("avisos") -> {
                 if (p.metodo != "POST") return Respuesta.error(405, "metodo")
                 val d = p.acceso?.dispositivo ?: return Respuesta.error(403, "solo_miembros")
@@ -340,6 +343,24 @@ class Api(
         )
     }
 
+    /**
+     * Respuesta al sacar un dispositivo: `{revocado, persona: {id, nombre, admin} | null, sinDispositivos,
+     * personaSacada}`. Con `sinDispositivos` (y sin `personaSacada`) la persona sigue en la casa sin ningún dispositivo.
+     */
+    private fun revocado(r: Revocado): Respuesta = Respuesta(
+        200,
+        JSONObject().put("revocado", true)
+            .put("persona", r.persona?.let { JSONObject().put("id", it.id).put("nombre", it.nombre).put("admin", it.admin) } ?: JSONObject.NULL)
+            .put("sinDispositivos", r.sinDispositivos).put("personaSacada", r.personaSacada),
+    )
+
+    /** Desde dónde se cambió el rol de alguien, para la novedad. */
+    private fun origen(p: Peticion): String = when (p.rol) {
+        Rol.PANEL -> "Desde el panel web."
+        Rol.ADMIN -> "Con el código de administración de la Central."
+        else -> p.persona?.let { "Desde Umbral, por ${it.nombre}." } ?: ""
+    }
+
     private fun grupoIlegible() = Respuesta(503, JSONObject().put("error", Grupo.GRUPO_ILEGIBLE).put("detalle", Grupo.DETALLE_GRUPO_ILEGIBLE))
 
     private fun sinPermiso() = Respuesta(403, JSONObject().put("error", "sin_permiso").put("detalle", "no tenés permiso para esto"))
@@ -376,7 +397,12 @@ class Api(
         seg == listOf("actualizacion", "instalar") ->
             if (p.metodo != "POST") Respuesta.error(405, "metodo")
             else { datos.instalarActualizacion(); Respuesta(202, datos.actualizacion()) }
-        seg == listOf("central") -> soloGet(p) { Respuesta(200, datos.info().put("grupoIlegible", !datos.grupo.legible())) }
+        seg == listOf("central") -> soloGet(p) {
+            val g = datos.grupo
+            Respuesta(200, datos.info().put("grupoIlegible", !g.legible())
+                .put("administradoresSinUso", JSONArray(g.administradoresSinUso().map { it.json() }))
+                .put("diasSinUso", Grupo.DIAS_SIN_USO))
+        }
         seg == listOf("equipos") -> when (p.metodo) {
             "GET" -> Respuesta(200, JSONObject().put("equipos", JSONArray(datos.equipos.map { configuracion(it) })))
             "POST" -> alta(p.json())
@@ -403,7 +429,7 @@ class Api(
             "GET" -> {
                 val persona = (if (p.rol == Rol.PANEL) p.credencial?.let { datos.cuenta.personaDe(it) } else null)?.let { datos.grupo.persona(it) }
                 Respuesta(200, JSONObject().put("usuario", persona?.usuario ?: datos.cuenta.usuario ?: JSONObject.NULL)
-                    .put("nombre", persona?.nombre ?: JSONObject.NULL).put("rol", p.rol.name)
+                    .put("nombre", persona?.nombre ?: JSONObject.NULL).put("persona", persona?.id ?: JSONObject.NULL).put("rol", p.rol.name)
                     .put("personas", datos.grupo.hayAdministradorConUsuario()))
             }
             "POST" -> cambiarUsuario(p)
@@ -411,13 +437,18 @@ class Api(
         }
         seg == listOf("dispositivos") -> soloGet(p) {
             val personas = datos.grupo.personas().associateBy { it.id }
-            Respuesta(200, JSONObject().put("dispositivos", JSONArray(datos.grupo.dispositivos().map {
-                it.publico().put("persona", it.persona).put("nombre", personas[it.persona]?.nombre ?: "")
+            val todos = datos.grupo.dispositivos()
+            val cuantos = todos.groupingBy { it.persona }.eachCount()
+            Respuesta(200, JSONObject().put("dispositivos", JSONArray(todos.map {
+                val dueno = personas[it.persona]
+                it.publico().put("persona", it.persona).put("nombre", dueno?.nombre ?: "")
+                    .put("admin", dueno?.admin == true).put("tieneUsuario", dueno?.usuario != null)
+                    .put("unico", cuantos[it.persona] == 1)
             })))
         }
         seg.size == 2 && seg[0] == "dispositivos" ->
             if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
-            else datos.grupo.sacarDispositivo(seg[1]).fold({ Respuesta(200, JSONObject().put("revocado", true)) }, ::fallo)
+            else datos.grupo.sacarDispositivo(seg[1]).fold(::revocado, ::fallo)
         seg == listOf("sesion") ->
             if (p.metodo != "DELETE") Respuesta.error(405, "metodo")
             else {
